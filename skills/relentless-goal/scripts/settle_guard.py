@@ -862,8 +862,8 @@ def audit_settled_threads(
             "unsettle_thread_ids": [],
             "idle_illusion_count": 0,
             "idle_illusion_threads": [],
-            "violations": [],
-            "violation_codes": ["[STATE_DB_UNAVAILABLE]"],
+            "violations": [{"code": m.group(1), "message": e} for e in errors for m in [re.match(r"^(\[[A-Z0-9_]+\])", e)] if m],
+            "violation_codes": list(dict.fromkeys([m.group(1) for e in errors for m in [re.match(r"^(\[[A-Z0-9_]+\])", e)] if m] or ["[STATE_DB_UNAVAILABLE]"])),
             "errors": errors,
             "warnings": warnings,
         }

@@ -699,6 +699,15 @@ def _extract_tool_invocations_from_obj(obj: Any) -> list[tuple[str, dict[str, An
                     or node.get("type") in {"tool_use", "tool_call", "function_call", "functionCall"}
                     else None
                 )
+                or (
+                    node.get("tool")
+                    if isinstance(node.get("tool"), str)
+                    and (
+                        node["tool"] in {"read_file", "call_mcp_tool", "run_command"}
+                        or node["tool"].startswith("mcp_")
+                    )
+                    else None
+                )
             )
             if isinstance(node.get("functionCall"), dict):
                 fc = node["functionCall"]

@@ -203,6 +203,17 @@ class TestV39CookSettleAndHygiene(unittest.TestCase):
             rc_miss, rep_miss = self.run_cli("check-encoding", str(Path(td) / "missing_doc.md"))
             self.assertEqual(rc_miss, 1)
             self.assertTrue(any("FILE_NOT_FOUND" in e for e in rep_miss["errors"]))
+            d_utf8 = Path(td) / "utf8_bad"
+            d_utf8.mkdir()
+            (d_utf8 / "corrupt.py").write_bytes(b'x = "\xff\xfe"\n')
+            rc_u8, rep_u8 = self.run_cli("check-encoding", str(d_utf8))
+            self.assertEqual(rc_u8, 1)
+            self.assertTrue(any("INVALID_UTF8_ENCODING" in e for e in rep_u8["errors"]))
+            ff_file = Path(td) / "formfeed.py"
+            ff_file.write_bytes(b"x = 1\x0cy = 2\n")
+            rc_ff, rep_ff = self.run_cli("check-encoding", str(ff_file))
+            self.assertEqual(rc_ff, 1)
+            self.assertTrue(any("ASCII_CONTROL_BYTE_CORRUPTION" in e for e in rep_ff["errors"]))
 
 
 if __name__ == "__main__":

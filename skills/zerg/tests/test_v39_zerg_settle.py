@@ -285,6 +285,15 @@ class TestV39ZergSettleAndConnector(unittest.TestCase):
             self.assertEqual(rc_h, 0, rep_h)
             self.assertEqual(len(rep_h["hoisted_mcp_calls"]), 1)
 
+            tr_lazy_tool_key = base / "lazy_tool_key.jsonl"
+            tr_lazy_tool_key.write_text(
+                json.dumps({"tool": "call_mcp_tool", "arguments": {"ServerName": "t3-code", "ToolName": "delegate_task"}}) + "\n",
+                encoding="utf-8",
+            )
+            rc_lt, rep_lt = run_cli(["mcp-audit", str(tr_lazy_tool_key), "--mcp-root", str(mcp_root)])
+            self.assertEqual(rc_lt, 1)
+            self.assertTrue(any("UNREAD_MCP_TOOL_SCHEMA" in e for e in rep_lt["errors"]))
+
             tr_blk = base / "blocked_read.jsonl"
             tr_blk.write_text(
                 json.dumps({"tool_calls": [{"name": "read_file", "args": {"Path": "C:/AppData/Local/EmulatedAntigravity/blocked/a.txt"}}]}) + "\n",

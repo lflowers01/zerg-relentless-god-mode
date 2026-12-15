@@ -2870,7 +2870,7 @@ def validate_delegation_data(
         if combined_prompt_all:
             norm_p_b = combined_prompt_all.replace("\\", "/")
             clauses_b = re.split(
-                r"[\r\n;!?]+|\.(?:\s+|$)|\s+(?:--|[\u2013\u2014-])\s+|,(?:\s+(?:and|but|instead|then|now|also)\b)|\b(?:and\s+(?:then|also|call|run|use|invoke|please|read_file|read)|then\s+(?:call|run|please|read_file|read))\b",
+                r"[\r\n;!?]+|\.(?:\s+|$)|\s+(?:--|[\u2013\u2014-])\s+|,(?:\s+(?:and|but|instead|then|now|also)\b)|(?=\b(?:and\s+|then\s+)(?:then\s+|also\s+|please\s+)?(?:call|run|use|invoke|read_file|read|open|view)\b)",
                 norm_p_b,
                 flags=re.IGNORECASE,
             )

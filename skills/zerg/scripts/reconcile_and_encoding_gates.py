@@ -304,8 +304,13 @@ def _scan_directory_encoding(dir_path: Path) -> dict[str, Any]:
     for fp in sorted(files_to_check):
         files_scanned += 1
         rel_lbl = fp.relative_to(dir_path).as_posix() if fp.is_relative_to(dir_path) else fp.name
-        txt_f = fp.read_bytes().decode("utf-8-sig", errors="replace")
-        for lno, ln in enumerate(txt_f.splitlines(), start=1):
+        raw_fb = fp.read_bytes()
+        try:
+            txt_f = raw_fb.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            errors.append(f"[INVALID_UTF8_ENCODING] {rel_lbl}: invalid UTF-8 byte sequence at offset {exc.start} ({exc.reason}).")
+            txt_f = raw_fb.decode("utf-8-sig", errors="replace")
+        for lno, ln in enumerate(txt_f.splitlines(keepends=True), start=1):
             for m in ASCII_CONTROL_BYTE_RE.finditer(ln):
                 cp = ord(m.group(0))
                 col = m.start() + 1
@@ -355,7 +360,11 @@ def audit_encoding_and_turn_hygiene(
             }
         source_label = str(target_path_or_text)
         raw_bytes = target_path_or_text.read_bytes()
-        raw_text = raw_bytes.decode("utf-8-sig", errors="replace")
+        try:
+            raw_text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            errors.append(f"[INVALID_UTF8_ENCODING] {source_label}: invalid UTF-8 byte sequence at offset {exc.start} ({exc.reason}).")
+            raw_text = raw_bytes.decode("utf-8-sig", errors="replace")
     elif isinstance(target_path_or_text, str):
         if "\n" not in target_path_or_text and "\r" not in target_path_or_text and len(target_path_or_text) <= 260 and target_path_or_text.strip():
             cand = Path(target_path_or_text)
@@ -370,7 +379,12 @@ def audit_encoding_and_turn_hygiene(
             if cand_is_file:
                 is_file = True
                 source_label = str(cand)
-                raw_text = cand.read_bytes().decode("utf-8-sig", errors="replace")
+                raw_cb = cand.read_bytes()
+                try:
+                    raw_text = raw_cb.decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    errors.append(f"[INVALID_UTF8_ENCODING] {source_label}: invalid UTF-8 byte sequence at offset {exc.start} ({exc.reason}).")
+                    raw_text = raw_cb.decode("utf-8-sig", errors="replace")
             elif _str_looks_like_fs_path(target_path_or_text):
                 errors.append(f"[FILE_NOT_FOUND] Target path does not exist: {target_path_or_text}")
                 return {
@@ -396,7 +410,7 @@ def audit_encoding_and_turn_hygiene(
             "errors": errors,
         }
 
-    for line_no, line in enumerate(raw_text.splitlines(), start=1):
+    for line_no, line in enumerate(raw_text.splitlines(keepends=True), start=1):
         for match in ASCII_CONTROL_BYTE_RE.finditer(line):
             ch = match.group(0)
             code = ord(ch)
