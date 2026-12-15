@@ -33,6 +33,8 @@ import tokenize
 from typing import Any, Sequence
 
 sys.dont_write_bytecode = True
+# self-clean import-time __pycache__
+shutil.rmtree(Path(__file__).resolve().parent / "__pycache__", ignore_errors=True)
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
@@ -42,6 +44,7 @@ import ecosystem_skill_lint
 import polyglot_and_orphans
 import reconcile_and_encoding_gates
 import recursive_swarm
+import settle_guard
 import stub_contract
 import worktree_and_mcp_guard
 
@@ -80,6 +83,7 @@ RAW_TRANSPORT_DELIMITERS: tuple[str, ...] = (
     "<" + "end_of_user_uploaded_file_indexed:",
     "<" + "USER_REQUEST>",
     "</" + "USER_REQUEST>",
+    chr(96) * 3 + "suggested" + "_questions",
 )
 TAUTOLOGICAL_MASK_RE = re.compile(
     r"(?:\|\|\s*(?:/usr/bin/true|/bin/true|true|:|exit\s+0)\b|(?:;|&&)\s*(?:/usr/bin/true|/bin/true|true)\s*$)",
@@ -2857,6 +2861,42 @@ def validate_delegation_data(
                 f"{label}: TypeName='research' hits sandbox ACL blocks on 'userdata/providers/antigravity' / 'antigravity-acp/brain'; use TypeName='self' with Model='inherit'.",
                 index=idx,
             )
+        if "emulatedantigravity/blocked" in read_paths_joined.replace("\\", "/").lower():
+            add_error(
+                "RAW_BLOCKED_DUMP_READ",
+                f"{label}: files.read targets raw EmulatedAntigravity/blocked/ dump; inspect via redacted Python regex scripts only.",
+                index=idx,
+            )
+        if combined_prompt_all:
+            norm_p_b = combined_prompt_all.replace("\\", "/")
+            clauses_b = re.split(
+                r"[\r\n;!?]+|\.(?:\s+|$)|\s+(?:--|[\u2013\u2014-])\s+|,(?:\s+(?:and|but|instead|then|now|also)\b)|\b(?:and\s+(?:then|also|call|run|use|invoke|please|read_file|read)|then\s+(?:call|run|please|read_file|read))\b",
+                norm_p_b,
+                flags=re.IGNORECASE,
+            )
+            for raw_cl_b in clauses_b:
+                cl_b = raw_cl_b.lower()
+                if "emulatedantigravity/blocked" not in cl_b:
+                    continue
+                has_neg_b = bool(
+                    re.search(
+                        r"\b(?:never|do\s+not|don't|forbid\w*|avoid|ban\w*|prohibit\w*|without|instead\s+of|no\s+read_file|not\s+read(?:_file)?)\b",
+                        cl_b,
+                    )
+                )
+                if has_neg_b:
+                    continue
+                has_direct_tool_b = bool(re.search(r"\b(?:read_file|get-content|cat|type)\b", cl_b))
+                has_plain_read_b = bool(re.search(r"\b(?:read|open|view)\b", cl_b)) and not bool(
+                    re.search(r"\b(?:python3?|regex|script)\b", cl_b)
+                )
+                if has_direct_tool_b or has_plain_read_b:
+                    add_error(
+                        "RAW_BLOCKED_DUMP_READ",
+                        f"{label}: prompt instructs raw read of EmulatedAntigravity/blocked/ dump; use a redacted Python regex script.",
+                        index=idx,
+                    )
+                    break
 
         # Classify L5 skeptic, cohesive pipeline writer, and tournament proposer roles (v3.7)
         item_write_paths = _extract_delegation_write_paths(raw_item, item, metadata)
@@ -9027,6 +9067,7 @@ def lint_skills_dir(
     require_openai_yaml: bool = False,
     before_source: Path | str | None = None,
     after_source: Path | str | None = None,
+    only_skills: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -9065,6 +9106,7 @@ def lint_skills_dir(
             require_openai_yaml=require_openai_yaml,
             before_source=before_source,
             after_source=after_source,
+            only_skills=only_skills,
         )
         eco_violations = eco_res.get("violations", [])
         raw_eco_codes = eco_res.get("violation_codes", [])
@@ -9104,6 +9146,10 @@ def lint_skills_dir(
             )
         ]
 
+    if only_skills:
+        allow_set = {s.strip() for s in only_skills if isinstance(s, str) and s.strip()}
+        if allow_set:
+            skill_dirs = [d for d in skill_dirs if d.name in allow_set]
     if not skill_dirs and not errors:
         add_error("NO_SKILLS_FOUND", f"No skill directories found under {root}.")
         return {
@@ -9595,6 +9641,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_sl.add_argument("--require-openai-yaml", action="store_true", default=False, help="Require valid agents/openai.yaml in each skill.")
     p_sl.add_argument("--before-source", default=None, help="Optional baseline file for protected marker diffing.")
     p_sl.add_argument("--after-source", default=None, help="Optional updated file for protected marker diffing.")
+    p_sl.add_argument("--skill", dest="skill_filter", action="append", default=[], help="Optional skill folder name filter (repeatable).")
 
     p_sc = subparsers.add_parser(
         "stub-contract",
@@ -9638,6 +9685,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     p_sb.add_argument("scout_brief_json", help="Path to ScoutBrief JSON file.")
     p_sb.add_argument("--max-tokens", type=int, default=600, help="Maximum allowed token estimate (default: 600).")
+
+    settle_guard.register_settle_subparsers(subparsers, parents=[common], for_cook_audit=False)
 
     return parser
 
@@ -9898,6 +9947,7 @@ def main(argv: list[str] | None = None) -> int:
             require_openai_yaml=bool(args.require_openai_yaml),
             before_source=args.before_source,
             after_source=args.after_source,
+            only_skills=list(args.skill_filter or []),
         )
         return _emit_result(res, as_json=as_json)
 
@@ -9955,6 +10005,32 @@ def main(argv: list[str] | None = None) -> int:
             return _emit_result(load_err, as_json=as_json)
         sb_res = validate_scout_brief_data(data, max_tokens=args.max_tokens)
         return _emit_result(sb_res, as_json=as_json)
+
+    if args.subcommand == "check-settle":
+        tids = list(args.thread_ids) + list(args.thread_ids_opt)
+        cs_res = settle_guard.check_settle_safety(
+            tids,
+            state_db=args.state_db,
+            health_source=args.health_json,
+            probe_live_connector=not bool(args.no_connector),
+            require_connector=bool(args.require_connector),
+            cids=list(args.cids or []),
+            tags=list(args.tags or []),
+            tool_call_ttl_s=float(args.tool_call_ttl_s),
+            quiescence_s=float(args.quiescence_s),
+        )
+        return _emit_result(cs_res, as_json=as_json)
+
+    if args.subcommand == "audit-settled":
+        db_arg = args.state_db_opt if args.state_db_opt is not None else args.state_db_pos
+        as_res = settle_guard.audit_settled_threads(
+            state_db=db_arg,
+            health_source=args.health_json,
+            probe_live_connector=not bool(args.no_connector),
+            require_connector=bool(args.require_connector),
+            tool_call_ttl_s=float(args.tool_call_ttl_s),
+        )
+        return _emit_result(as_res, as_json=as_json)
 
     return 1
 

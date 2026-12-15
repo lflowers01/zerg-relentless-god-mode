@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+sys.dont_write_bytecode = True
 import tempfile
 import unittest
 from contextlib import redirect_stdout

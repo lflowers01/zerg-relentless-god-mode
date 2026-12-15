@@ -585,6 +585,7 @@ def audit_skill_ecosystem(
     max_frontmatter_bytes: int = 65536,
     before_source: str | None = None,
     after_source: str | None = None,
+    only_skills: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Audit a skill directory or collection of skill directories against SKILLS-4 and P-stack rules."""
     if not _is_strict_bool(is_mit_public_stage):
@@ -595,6 +596,10 @@ def audit_skill_ecosystem(
         raise TypeError("max_frontmatter_bytes must be a positive strict int (not bool)")
 
     discovered = _discover_skill_dirs(skill_dirs)
+    if only_skills:
+        allow_s = {s.strip() for s in only_skills if isinstance(s, str) and s.strip()}
+        if allow_s:
+            discovered = [(d, pc) for d, pc in discovered if d.name in allow_s]
     checked_skills: list[str] = []
     violations: list[dict[str, str]] = []
 

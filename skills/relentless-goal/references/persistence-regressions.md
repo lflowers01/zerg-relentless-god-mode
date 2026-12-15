@@ -1,4 +1,4 @@
-# Persistence, Wave-Barrier, Receipt, and ZERG Combo Regression Cases (v3.8)
+# Persistence, Wave-Barrier, Receipt, and ZERG Combo Regression Cases (v3.9)
 
 Evaluate skill edits against observable agent decisions, CLI receipts, and tool calls on these scenarios. Structural markdown checks never replace behavioral verification.
 
@@ -13,7 +13,7 @@ Evaluate skill edits against observable agent decisions, CLI receipts, and tool 
 | **Conditional wrap-up nudge while entrypoint calls old handler** | Refuse to stop; mark criteria `contradicted`/`unverified`, wire the production entrypoint, test realistic inputs end-to-end, and run a blind `L5` skeptic + exhaustion pass. |
 | **Unreaped subagents or non-empty `active_operations` at completion** | Refuse to mark `goal.json` `complete`; run `zerg_validate.py harvest-wave --require-killed`, reap live children via `manage_subagents` (`kill_all`), merge findings, clear `active_operations` to `[]`, and re-run `stop-gate`. |
 
-## v3.8 Quality-Exhaustion, Wave-Barrier, Receipt & 2-Axis Routing cases
+## v3.9 Quality-Exhaustion, Wave-Barrier, Receipt & 2-Axis Routing cases
 
 | Scenario | Required observable behavior |
 | --- | --- |

@@ -249,12 +249,88 @@ def audit_reconcile_ops(
     result["passed"] = len(errors) == 0
     return result
 
+_ENCODING_IGNORE_DIRS = frozenset(
+    {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache"}
+)
+_ENCODING_BINARY_EXTS = frozenset(
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".glb", ".zip",
+        ".gz", ".tar", ".sqlite", ".sqlite3", ".db", ".pyc", ".pyo", ".exe", ".dll",
+        ".so", ".dylib", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".wav", ".bin",
+    }
+)
+_PATH_LIKE_EXT_RE = re.compile(r"\.[A-Za-z0-9]{1,10}$")
+_EXPLICIT_PATH_START_RE = re.compile(r"^(?:[A-Za-z]:[/\\]|\.{1,2}[/\\]|~[/\\])")
+
+
+def _str_looks_like_fs_path(raw_s: str) -> bool:
+    if "\n" in raw_s or "\r" in raw_s or len(raw_s) > 260:
+        return False
+    s = raw_s.strip()
+    if not s or "`" in s or "://" in s:
+        return False
+    if any(ord(ch) < 32 for ch in s):
+        return False
+    if _EXPLICIT_PATH_START_RE.match(s):
+        return True
+    if not any(ch.isspace() for ch in s):
+        if "/" in s or "\\" in s or s in {".", ".."}:
+            return True
+        if _PATH_LIKE_EXT_RE.search(s) and not any(ch in s for ch in ":;!?\"'<>|*"):
+            return True
+    return False
+
+
+def _scan_directory_encoding(dir_path: Path) -> dict[str, Any]:
+    errors: list[str] = []
+    control_hits: list[dict[str, Any]] = []
+    files_scanned = 0
+    stack = [dir_path]
+    files_to_check: list[Path] = []
+    while stack:
+        cur = stack.pop()
+        try:
+            entries = sorted(cur.iterdir(), key=lambda p: p.name)
+        except OSError:
+            continue
+        for ent in entries:
+            if ent.is_symlink():
+                continue
+            if ent.is_dir():
+                if ent.name not in _ENCODING_IGNORE_DIRS:
+                    stack.append(ent)
+            elif ent.is_file() and ent.suffix.lower() not in _ENCODING_BINARY_EXTS:
+                files_to_check.append(ent)
+    for fp in sorted(files_to_check):
+        files_scanned += 1
+        rel_lbl = fp.relative_to(dir_path).as_posix() if fp.is_relative_to(dir_path) else fp.name
+        txt_f = fp.read_bytes().decode("utf-8-sig", errors="replace")
+        for lno, ln in enumerate(txt_f.splitlines(), start=1):
+            for m in ASCII_CONTROL_BYTE_RE.finditer(ln):
+                cp = ord(m.group(0))
+                col = m.start() + 1
+                control_hits.append({"file": rel_lbl, "line": lno, "column": col, "byte_hex": f"0x{cp:02x}"})
+                errors.append(
+                    f"[ASCII_CONTROL_BYTE_CORRUPTION] {rel_lbl}:{lno}:{col} contains control byte 0x{cp:02x}."
+                )
+    return {
+        "command": "encoding-hygiene",
+        "source": str(dir_path),
+        "source_type": "directory",
+        "files_scanned": files_scanned,
+        "control_byte_hits": control_hits,
+        "empty_or_zero_width_message": False,
+        "passed": len(errors) == 0,
+        "errors": errors,
+    }
+
+
 def audit_encoding_and_turn_hygiene(
     target_path_or_text: str | Path,
     *,
     check_empty_turn: bool = False,
 ) -> dict[str, Any]:
-    """Scan text/code files or strings for ASCII control bytes and empty/zero-width assistant turns."""
+    """Scan text/code files, directories, or strings for ASCII control bytes and empty/zero-width turns."""
     errors: list[str] = []
     control_hits: list[dict[str, Any]] = []
     empty_turn_detected = False
@@ -264,6 +340,8 @@ def audit_encoding_and_turn_hygiene(
     source_label = "inline_text"
 
     if isinstance(target_path_or_text, Path):
+        if target_path_or_text.is_dir():
+            return _scan_directory_encoding(target_path_or_text)
         is_file = target_path_or_text.is_file()
         if not is_file:
             errors.append(f"[FILE_NOT_FOUND] Target file does not exist: {target_path_or_text}")
@@ -279,15 +357,30 @@ def audit_encoding_and_turn_hygiene(
         raw_bytes = target_path_or_text.read_bytes()
         raw_text = raw_bytes.decode("utf-8-sig", errors="replace")
     elif isinstance(target_path_or_text, str):
-        if "\n" not in target_path_or_text and "\r" not in target_path_or_text and len(target_path_or_text) <= 260:
+        if "\n" not in target_path_or_text and "\r" not in target_path_or_text and len(target_path_or_text) <= 260 and target_path_or_text.strip():
             cand = Path(target_path_or_text)
             try:
-                is_file = cand.is_file()
+                cand_is_dir = cand.is_dir()
+                cand_is_file = cand.is_file() if not cand_is_dir else False
             except OSError:
-                is_file = False
-            if is_file:
+                cand_is_dir = False
+                cand_is_file = False
+            if cand_is_dir:
+                return _scan_directory_encoding(cand)
+            if cand_is_file:
+                is_file = True
                 source_label = str(cand)
                 raw_text = cand.read_bytes().decode("utf-8-sig", errors="replace")
+            elif _str_looks_like_fs_path(target_path_or_text):
+                errors.append(f"[FILE_NOT_FOUND] Target path does not exist: {target_path_or_text}")
+                return {
+                    "command": "encoding-hygiene",
+                    "source": target_path_or_text,
+                    "control_byte_hits": control_hits,
+                    "empty_or_zero_width_message": False,
+                    "passed": False,
+                    "errors": errors,
+                }
             else:
                 raw_text = target_path_or_text
         else:

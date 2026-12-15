@@ -2,7 +2,7 @@
 
 Maintain one canonical checkpoint at `work/goals/<goal-slug>/goal.json` (or `<artifactDir>/scratch/goal.json` for zero-footprint runs), pairing it with `<goalDir>/.gate_receipts.json` and `task_graph_path` when running `zerg`. Update `goal.json` at real phase transitions (kickoff, Round-1 `checkpoint-deliverable`, wave harvest, final `L5` `stop-gate`).
 
-## Canonical v3.8 `goal.json` schema (validated by `scripts/cook_audit.py stop-gate`)
+## Canonical v3.9 `goal.json` schema (validated by `scripts/cook_audit.py stop-gate`)
 
 ```json
 {

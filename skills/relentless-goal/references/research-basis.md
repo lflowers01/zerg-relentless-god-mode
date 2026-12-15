@@ -1,6 +1,6 @@
 # Research Basis
 
-Updated 2026-12-15. Primary sources grounding `relentless-goal` + `zerg` v3.8:
+Updated 2026-12-15. Primary sources grounding `relentless-goal` + `zerg` v3.9:
 
 1. **Long-horizon workflows, atomic checkpoints & receipt-backed verification** ([Anthropic: Effective workflows for long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents), 2025-11-26; [Workflow design for long-running application development](https://www.anthropic.com/engineering/harness-design-long-running-apps), 2026-03-24): Durable `goal.json` state, atomic Round-1 promotion (`checkpoint-deliverable`), SHA-256 `.gate_receipts.json` digests, and independent `L5` evaluator passes prevent `0B` timeout wipeouts and self-grading bias.
 2. **AST-routed worktree swarms & `<SUBAGENT-STOP>` context budgets** ([rocklambros/zerg](https://github.com/rocklambros/zerg)): Disk-measured AST coupling (`route-plan --repo .`), disjoint per-level file ownership, `<450`-token 3-zone briefs (`compile-brief`) with `<SUBAGENT-STOP>`, `harvest-wave` transcript barriers, and reachability-based `orphans` checks prevent merge drift, cold-start dilution, and premature wakeup races.

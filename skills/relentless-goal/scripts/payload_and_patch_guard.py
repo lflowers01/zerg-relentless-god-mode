@@ -18,6 +18,9 @@ EMPIRICAL_THOUGHT_AUDIT_BASELINE: Dict[str, Union[int, float]] = {
 }
 
 FENCE_STRIP_TRIGGER_SUBSTRING: str = chr(96) * 3 + "suggested" + "_questions"
+_FENCE_STRIP_RE = re.compile(chr(96) + r"{3,}\s*suggested" + r"_questions\b")
+_SECTION_TAG_RE = re.compile(r"\[\[" + r"section:[^\]\r\n]{1,120}\]\]")
+_EDITS_ITEM_ORDER_CHECK = True
 
 WRITE_TOOL_NAMES = frozenset({"write_file", "edit_file"})
 PAYLOAD_BODY_KEYS = ("Content", "Replacement", "Edits")
@@ -42,9 +45,10 @@ def _utf8_len(text: Any) -> int:
 def _contains_fence_trigger(obj: Any) -> bool:
     trigger = FENCE_STRIP_TRIGGER_SUBSTRING
     if isinstance(obj, str):
-        return trigger in obj
+        return bool(trigger in obj or _FENCE_STRIP_RE.search(obj) or _SECTION_TAG_RE.search(obj))
     if isinstance(obj, bytes):
-        return trigger.encode("utf-8") in obj
+        dec = obj.decode("utf-8", errors="replace")
+        return bool(trigger.encode("utf-8") in obj or _FENCE_STRIP_RE.search(dec) or _SECTION_TAG_RE.search(dec))
     if isinstance(obj, dict):
         for k, v in obj.items():
             if _contains_fence_trigger(k) or _contains_fence_trigger(v):
@@ -65,15 +69,44 @@ def _extract_json_key_positions(raw_json: str) -> Dict[str, int]:
     return positions
 
 
+def _check_pairs_key_order(pairs: Any) -> bool:
+    if not isinstance(pairs, list):
+        return False
+    top_keys = [k for k, _ in pairs if isinstance(k, str)]
+    if "Path" in top_keys:
+        p_idx = top_keys.index("Path")
+        for b_key in PAYLOAD_BODY_KEYS:
+            if b_key in top_keys and top_keys.index(b_key) < p_idx:
+                return True
+    for k, v in pairs:
+        if k == "Edits" and isinstance(v, list):
+            for ed in v:
+                if isinstance(ed, list):
+                    ek = [ek_name for ek_name, _ in ed if isinstance(ek_name, str)]
+                    if "Target" in ek and "Replacement" in ek and ek.index("Replacement") < ek.index("Target"):
+                        return True
+    return False
+
+
 def _is_suboptimal_key_order(
     args: Dict[str, Any], raw_json: Optional[str] = None
 ) -> bool:
     if isinstance(raw_json, str) and raw_json.strip():
-        pos = _extract_json_key_positions(raw_json)
-        if "Path" in pos:
-            for body_key in PAYLOAD_BODY_KEYS:
-                if body_key in pos and pos[body_key] < pos["Path"]:
+        try:
+            parsed_pairs = json.loads(raw_json, object_pairs_hook=list)
+            if isinstance(parsed_pairs, list):
+                for k, v in parsed_pairs:
+                    if k in {"args", "arguments", "parameters"} and isinstance(v, list):
+                        if _check_pairs_key_order(v):
+                            return True
+                if _check_pairs_key_order(parsed_pairs):
                     return True
+        except ValueError:
+            pos = _extract_json_key_positions(raw_json)
+            if "Path" in pos:
+                for body_key in PAYLOAD_BODY_KEYS:
+                    if body_key in pos and pos[body_key] < pos["Path"]:
+                        return True
     if isinstance(args, dict):
         keys = list(args.keys())
         if "Path" in keys:
@@ -81,6 +114,13 @@ def _is_suboptimal_key_order(
             for body_key in PAYLOAD_BODY_KEYS:
                 if body_key in keys and keys.index(body_key) < path_idx:
                     return True
+        edits = args.get("Edits")
+        if isinstance(edits, (list, tuple)):
+            for ed in edits:
+                if isinstance(ed, dict):
+                    ek = list(ed.keys())
+                    if "Target" in ek and "Replacement" in ek and ek.index("Replacement") < ek.index("Target"):
+                        return True
     return False
 
 
@@ -290,11 +330,24 @@ def audit_tool_payload_hygiene(
     _validate_positive_int(max_chunk_bytes, "max_chunk_bytes")
     _validate_positive_int(max_turn_write_bytes, "max_turn_write_bytes")
 
-    if payload_or_transcript is None or not isinstance(
+    if isinstance(payload_or_transcript, pathlib.Path):
+        if not payload_or_transcript.is_file():
+            return {
+                "ok": False,
+                "passed": False,
+                "violations": [{"code": "[PAYLOAD_FILE_NOT_FOUND]", "message": f"Payload file does not exist: {payload_or_transcript}", "call_index": 0, "turn_index": 0, "bytes": 0}],
+                "violation_codes": ["[PAYLOAD_FILE_NOT_FOUND]"],
+                "total_write_bytes": 0,
+                "max_single_write_bytes": 0,
+                "turn_write_bytes": [],
+                "write_call_count": 0,
+            }
+        payload_or_transcript = payload_or_transcript.read_text(encoding="utf-8-sig", errors="replace")
+    elif payload_or_transcript is None or not isinstance(
         payload_or_transcript, (dict, list, tuple, str)
     ):
         raise TypeError(
-            f"payload_or_transcript must be dict, list, tuple, or str; got {type(payload_or_transcript).__name__}"
+            f"payload_or_transcript must be dict, list, tuple, str, or Path; got {type(payload_or_transcript).__name__}"
         )
 
     turns, global_fence_hazard = _extract_turns(payload_or_transcript)

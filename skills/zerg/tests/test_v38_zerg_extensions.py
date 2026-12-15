@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+sys.dont_write_bytecode = True
 import tempfile
 import unittest
 
@@ -359,10 +360,15 @@ class TestV38ZergExtensions(unittest.TestCase):
                     self.assertTrue(len(row_cmds) >= 1, line)
                     for rc in row_cmds:
                         self.assertIn(rc, sub_map)
-                    extra_cmds = [c for c in re.findall(r"`([a-z0-9-]+)`", cols[1]) if c in sub_map]
-                    allowed_opts = set().union(*(sub_map[c] for c in row_cmds + extra_cmds))
-                    for flg in re.findall(r"--[a-z0-9-]+", cols[1]):
-                        self.assertIn(flg, allowed_opts, f"{flg} missing on {row_cmds}")
+                    cmd_segs = [s.strip() for s in cols[0].split(" / ")]
+                    arg_segs = [s.strip() for s in cols[1].split(" / ")]
+                    self.assertEqual(len(cmd_segs), len(arg_segs), line)
+                    for c_seg, a_seg in zip(cmd_segs, arg_segs):
+                        seg_cmds = [c for c in re.findall(r"`([a-z0-9-]+)`", c_seg) if c in sub_map]
+                        seg_extra = [c for c in re.findall(r"`([a-z0-9-]+)`", a_seg) if c in sub_map]
+                        common_opts = set.intersection(*(sub_map[c] for c in seg_cmds + seg_extra))
+                        for flg in re.findall(r"--[a-z0-9-]+", a_seg):
+                            self.assertIn(flg, common_opts, f"{flg} invalid for {seg_cmds} in {line}")
 
 
 if __name__ == "__main__":

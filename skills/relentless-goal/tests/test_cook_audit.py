@@ -7,6 +7,7 @@ import json
 import math
 import subprocess
 import sys
+sys.dont_write_bytecode = True
 import tempfile
 import unittest
 from pathlib import Path

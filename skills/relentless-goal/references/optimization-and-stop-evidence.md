@@ -1,4 +1,4 @@
-# Stop Evidence, Post-Delivery Audit Standard, Quality-Exhaustion Loops, and CLI Audit Reference (v3.8)
+# Stop Evidence, Post-Delivery Audit Standard, Quality-Exhaustion Loops, and CLI Audit Reference (v3.9)
 
 Drive real end-to-end deliverable quality while holding user constraints fixed. **Measure output quality, never speed:** score candidates strictly on correctness parity, boundary completeness, defect elimination, AST mutation-kill rate, rendered runtime legibility, `0.0%` table and operator parity, and mathematical precision.
 

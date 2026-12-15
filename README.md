@@ -1,4 +1,4 @@
-# ZERG + Relentless Goal (v3.8)
+# ZERG + Relentless Goal (v3.9)
 
 I built `zerg` and `relentless-goal` to push multi-agent runs on `emulated_antigravity` and T3 Code way past single-pass output quality. Finishing a run fast means nothing if parallel writers tear shared schemas apart, low disk space crashes git worktree clones mid-wave, Round 2 timeouts wipe out the target file to `0B`, or dark-on-dark UI ships behind green test logs.
 
@@ -29,11 +29,11 @@ Every subagent and scout runs exclusively on `emulated_antigravity` so Claude an
 
 `zerg_validate.py compile-brief` (alias `render-brief`) generates `<450`-token 3-zone briefs starting with `Workflow mode: thorough verification (active)` and exact `read_file` paths to both `zerg/SKILL.md` and `relentless-goal/SKILL.md`. Both `SKILL.md` files place ~150 words of Shared Core Invariants (`"Path"` before `"Content"`, `<= 12 KB` per write and `<= 18 KB` per turn via `check-payload`, normal-case prose, and running verifications before `send_message`) above `<!-- SUBAGENT-STOP -->`, so leaf workers stop reading right there.
 
-Default recursion caps at `max_depth: 2`, with opt-in `max_depth: 3..5` (`cook_mode.max_recursion_depth: 2..5`) when you ask to spawn swarms inside the swarms or when a subsystem splits into hierarchical sub-coordinators. Every depth enforces `W(child) subseteq W(parent)`, pairwise-disjoint sibling writes, shared `Depth 1` workspaces (`isolation: "shared"` on `Depth >= 2` with zero nested worktrees), and `<1,200`-char upward summaries. T3 `delegate_task` waves stay visible for unattended monitoring, while native `invoke_subagent(TypeName="self")` workers confine scratch writes to `<child-cid>/scratch/` and settle child threads via `t3_thread_organize(action="settle")`. Before `L3` synthesis or completion, `zerg_validate.py harvest-wave` and `cook_audit.py reconcile-ops` verify every child transcript across the full tree and enforce `manage_subagents` (`kill_all`).
+Default recursion caps at `max_depth: 2`, with opt-in `max_depth: 3..5` (`cook_mode.max_recursion_depth: 2..5`) when you ask to spawn swarms inside the swarms or when a subsystem splits into hierarchical sub-coordinators. Every depth enforces `W(child) subseteq W(parent)`, pairwise-disjoint sibling writes, shared `Depth 1` workspaces (`isolation: "shared"` on `Depth >= 2` with zero nested worktrees), and `<1,200`-char upward summaries. T3 `delegate_task` waves stay visible for unattended monitoring, while native `invoke_subagent(TypeName="self")` workers confine scratch writes to `<child-cid>/scratch/` and verify `check-settle` (SQLite `completed_at` + `:48765/health`) before calling `t3_thread_organize(action="settle")`. Before `L3` synthesis or completion, `zerg_validate.py harvest-wave` and `cook_audit.py reconcile-ops` verify every child transcript across the full tree and enforce `manage_subagents` (`kill_all`).
 
-## v3.8 CLI verification matrix, domain gates, and flexible `L5` review
+## v3.9 CLI verification matrix, domain gates, and flexible `L5` review
 
-Every deliverable is built knowing a `>=2x` stronger frontier model and a first-principles MIT engineering audit review the finished output afterward. Pass 8 (`v3.8`) ships deterministic Python 3.10+ stdlib gates across both skills:
+Every deliverable is built knowing a `>=2x` stronger frontier model and a first-principles MIT engineering audit review the finished output afterward. Pass 9 (`v3.9`) ships deterministic Python 3.10+ stdlib gates across both skills:
 
 1. **Atomic Round-1 promotion and tournament fusion (`checkpoint-deliverable`, `score-tournament`, `tournament-fuse`, `stub-contract`):** Locks `L1` interface stubs, streams `>12 KB` files in `<= 12 KB` chunks (`Overwrite: true` on chunk 1) into staging, promotes Round 1 via `os.replace`, and grafts verified AST delta hunks across tournament candidates.
 2. **Clean-room extraction, provenance, and benchmarks (`verify-deliverable`, `code-hygiene`, `verify-notebook-claims`, `check-benchmark`):** Unpacks fenced `### FILE:` blocks into a clean-room temp dir under `python -I -B`, guards seed test SHA-256 hashes, cross-checks prose/chart numbers against executed `.ipynb` and JSON outputs, and requires `>= 5` interleaved A/B benchmark runs.
@@ -61,6 +61,8 @@ python skills/zerg/scripts/zerg_validate.py score-tournament scratch/candidates.
 python skills/zerg/scripts/zerg_validate.py harvest-wave .gsd/specs/my-feature/wave1-handles.json --brain-root <brainDir> --require-killed --json
 python skills/zerg/scripts/zerg_validate.py orphans --root . --src src --entry src/cli/main.py --asset-dirs assets --require-pbr --json
 python skills/zerg/scripts/zerg_validate.py mcp-audit transcript.jsonl --mcp-root <mcpDir> --json
+python skills/zerg/scripts/zerg_validate.py check-settle <threadId> --json
+python skills/zerg/scripts/zerg_validate.py audit-settled --json
 python skills/zerg/scripts/zerg_validate.py lattice-check .gsd/specs/my-feature/lattice.json --max-depth 3 --json
 python skills/zerg/scripts/zerg_validate.py skill-lint skills/ --strict-ecosystem --mit-public-stage --json
 
@@ -88,7 +90,7 @@ python skills/relentless-goal/scripts/cook_audit.py reconcile-ops work/goals/my-
 python skills/relentless-goal/scripts/cook_audit.py stop-gate work/goals/my-goal/goal.json --require-complete --require-cook-mode --require-exhaustion --require-monotonic-scores --json
 ```
 
-## Install and run the 187 unit tests
+## Install and run the 197 unit tests
 
 Clone the repository and run `install.py` with Python 3.10+ to install `zerg` and `relentless-goal` into `~/.agents/skills` plus any existing Claude, Codex, Gemini, OpenCode, Cursor, and T3 Antigravity skill directories:
 
@@ -98,7 +100,7 @@ cd zerg-relentless-god-mode
 python install.py
 ```
 
-Run all `187` standard-library `unittest` checks (`88` in `zerg` and `99` in `relentless-goal`):
+Run all `197` standard-library `unittest` checks (`93` in `zerg` and `104` in `relentless-goal`):
 
 ```bash
 python -I -B -m unittest discover -s skills/zerg/tests -v

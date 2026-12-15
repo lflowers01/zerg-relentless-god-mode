@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import Any, Sequence
 
 sys.dont_write_bytecode = True
+# self-clean import-time __pycache__
+shutil.rmtree(Path(__file__).resolve().parent / "__pycache__", ignore_errors=True)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import asset_and_keybind_audit  # noqa: E402
@@ -46,6 +48,7 @@ import payload_and_patch_guard  # noqa: E402
 import polyglot_and_orphans  # noqa: E402
 import recite_and_decisions  # noqa: E402
 import reconcile_and_encoding_gates  # noqa: E402
+import settle_guard  # noqa: E402
 import spec_anchor_check  # noqa: E402
 import tournament_fuse  # noqa: E402
 import verify_notebook_claims  # noqa: E402
@@ -2346,6 +2349,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_hp.add_argument("--repo-license", default="MIT")
     p_hp.add_argument("--staged-file", dest="staged_files", action="append", default=[])
     p_hp.add_argument("--free-disk-gb-override", type=float, default=None)
+    p_hp.add_argument("--clean-stale-probes", action="store_true", default=False)
+    p_hp.add_argument("--probe-temp-dir", default=None)
+    p_hp.add_argument("--probe-connector", action="store_true", default=False)
+    p_hp.add_argument("--connector-health-url", default=None)
     p_hp.add_argument("--receipt-dir", type=Path, default=None)
     p_hp.add_argument("--json", dest="json_sub", action="store_true", help=argparse.SUPPRESS)
 
@@ -2393,6 +2400,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ca.add_argument("--require-anchors", action="store_true")
     p_ca.add_argument("--receipt-dir", type=Path, default=None)
     p_ca.add_argument("--json", dest="json_sub", action="store_true", help=argparse.SUPPRESS)
+
+    settle_guard.register_settle_subparsers(subparsers, for_cook_audit=True)
 
     p_mc = subparsers.add_parser("check-marker-comments", help="Verify protected marker comments (Source read at <sha>, ponytail:) are preserved across edits.")
     p_mc.add_argument("before_source")
@@ -3187,6 +3196,14 @@ def audit_check_command(
                     f"{stmt_count} AST statements (limits: <={max_inline_py_chars} chars, "
                     f"<={max_inline_py_stmts} statements); write a standalone scratch .py script instead."
                 )
+    raw_low_b = raw.replace("\\", "/").lower()
+    if "emulatedantigravity/blocked" in raw_low_b and re.search(
+        r"(?:^|[;|&\s])(?:cat|type|get-content|gc|more|less|head|tail)\b",
+        raw_low_b,
+    ):
+        errors.append(
+            "[RAW_BLOCKED_DUMP_READ] Direct shell read of raw EmulatedAntigravity/blocked/ dump is forbidden; inspect via a redacted Python regex script."
+        )
     return {
         "command": "check-command",
         "passed": len(errors) == 0,
@@ -6003,6 +6020,10 @@ def audit_host_preflight(
     repo_license: str | None = "MIT",
     staged_files: Sequence[str | os.PathLike[str]] = (),
     free_disk_gb_override: float | None = None,
+    clean_stale_probes: bool = False,
+    probe_temp_dir: str | os.PathLike[str] | None = None,
+    probe_connector: bool = False,
+    connector_health_url: str | None = None,
     receipt_dir: Path | None = None,
 ) -> dict[str, Any]:
     report = host_and_port_preflight.audit_host_preflight(
@@ -6016,6 +6037,10 @@ def audit_host_preflight(
         repo_license=repo_license,
         staged_files=staged_files,
         free_disk_gb_override=free_disk_gb_override,
+        clean_stale_probes=clean_stale_probes,
+        probe_temp_dir=probe_temp_dir,
+        probe_connector=probe_connector,
+        connector_health_url=connector_health_url,
     )
     report["command"] = "host-preflight"
     report["passed"] = bool(report.get("ok"))
@@ -6217,6 +6242,66 @@ def audit_check_marker_comments(
         target_path=a_path if a_path is not None else "<inline>",
         passed=report["passed"],
         inline_text=a_txt if a_path is None else None,
+    )
+    return report
+
+
+def audit_check_settle(
+    thread_ids: Sequence[str],
+    *,
+    state_db: Path | None = None,
+    health_source: Any = None,
+    probe_live_connector: bool = True,
+    require_connector: bool = False,
+    cids: Sequence[str] = (),
+    tags: Sequence[str] = (),
+    tool_call_ttl_s: float = 600.0,
+    quiescence_s: float = 5.0,
+    receipt_dir: Path | None = None,
+) -> dict[str, Any]:
+    report = settle_guard.check_settle_safety(
+        thread_ids,
+        state_db=state_db,
+        health_source=health_source,
+        probe_live_connector=probe_live_connector,
+        require_connector=require_connector,
+        cids=cids,
+        tags=tags,
+        tool_call_ttl_s=tool_call_ttl_s,
+        quiescence_s=quiescence_s,
+    )
+    _record_gate_receipt(
+        receipt_dir,
+        gate="check-settle",
+        target_path=state_db if state_db is not None else "<inline>",
+        passed=report["passed"],
+        inline_text=",".join(thread_ids),
+    )
+    return report
+
+
+def audit_settled_fleet(
+    *,
+    state_db: Path | None = None,
+    health_source: Any = None,
+    probe_live_connector: bool = True,
+    require_connector: bool = False,
+    tool_call_ttl_s: float = 600.0,
+    receipt_dir: Path | None = None,
+) -> dict[str, Any]:
+    report = settle_guard.audit_settled_threads(
+        state_db=state_db,
+        health_source=health_source,
+        probe_live_connector=probe_live_connector,
+        require_connector=require_connector,
+        tool_call_ttl_s=tool_call_ttl_s,
+    )
+    _record_gate_receipt(
+        receipt_dir,
+        gate="audit-settled",
+        target_path=state_db if state_db is not None else "<inline>",
+        passed=report["passed"],
+        inline_text="audit-settled",
     )
     return report
 
@@ -6606,6 +6691,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo_license=args.repo_license,
             staged_files=args.staged_files,
             free_disk_gb_override=args.free_disk_gb_override,
+            clean_stale_probes=args.clean_stale_probes,
+            probe_temp_dir=args.probe_temp_dir,
+            probe_connector=args.probe_connector,
+            connector_health_url=args.connector_health_url,
             receipt_dir=args.receipt_dir,
         )
     elif args.subcommand == "preflight-port":
@@ -6657,6 +6746,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = audit_check_marker_comments(
             args.before_source,
             args.after_source,
+            receipt_dir=args.receipt_dir,
+        )
+    elif args.subcommand == "check-settle":
+        report = audit_check_settle(
+            list(args.thread_ids) + list(args.thread_ids_opt),
+            state_db=args.state_db,
+            health_source=args.health_json,
+            probe_live_connector=not bool(args.no_connector),
+            require_connector=bool(args.require_connector),
+            cids=list(args.cids or []),
+            tags=list(args.tags or []),
+            tool_call_ttl_s=float(args.tool_call_ttl_s),
+            quiescence_s=float(args.quiescence_s),
+            receipt_dir=args.receipt_dir,
+        )
+    elif args.subcommand == "audit-settled":
+        db_arg = args.state_db_opt if args.state_db_opt is not None else args.state_db_pos
+        report = audit_settled_fleet(
+            state_db=db_arg,
+            health_source=args.health_json,
+            probe_live_connector=not bool(args.no_connector),
+            require_connector=bool(args.require_connector),
+            tool_call_ttl_s=float(args.tool_call_ttl_s),
             receipt_dir=args.receipt_dir,
         )
     else:

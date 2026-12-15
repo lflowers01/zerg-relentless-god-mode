@@ -12,7 +12,10 @@ import re
 import shutil
 import socket
 import sys
+import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
@@ -37,6 +40,25 @@ _GPL_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bGPL-3\.0-or-later\b", re.IGNORECASE),
     re.compile(r"\bGNU\s+General\s+Public\s+License\b", re.IGNORECASE),
     re.compile(r"\bformal-verify\b.*[\s\S]{0,200}\bGPL-3\.0\b", re.IGNORECASE),
+)
+
+_SKILL_SCAN_SKIP_DIRS: frozenset[str] = frozenset(
+    {".git", ".hg", ".svn", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache"}
+)
+_PREFLIGHT_SKIP_DIRS: frozenset[str] = _SKILL_SCAN_SKIP_DIRS | frozenset(
+    {
+        "AppData", ".t3", ".gemini", ".claude", ".codex", ".cursor", ".opencode",
+        ".config", ".cache", ".local", ".npm", ".pnpm-store", ".cargo", ".rustup",
+        "wsl-crashes", "Library", "Downloads", "Music", "Videos", "Pictures", "OneDrive",
+        "target", "dist", "build",
+    }
+)
+_PREFLIGHT_BINARY_EXTS: frozenset[str] = frozenset(
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".glb", ".zip",
+        ".gz", ".tar", ".sqlite", ".sqlite3", ".db", ".pyc", ".pyo", ".exe", ".dll",
+        ".so", ".dylib", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".wav", ".bin",
+    }
 )
 
 
@@ -266,10 +288,23 @@ def check_pstack_and_license(
     for root in roots_to_scan:
         if not root.exists():
             continue
+        entries: list[Path] = []
         if root.is_file():
-            entries = [root]
+            entries.append(root)
         else:
-            entries = [root, *root.rglob("*")]
+            entries.append(root)
+            for dirpath, dirnames, filenames in os.walk(root, topdown=True):
+                kept_dirs: list[str] = []
+                for dname in sorted(dirnames):
+                    dl = dname.lower()
+                    if "poteto-mode" in dl or "poteto_mode" in dl or "session-start" in dl or "session_start" in dl:
+                        conflict_paths.append(os.path.join(dirpath, dname))
+                        continue
+                    if dname not in _SKILL_SCAN_SKIP_DIRS:
+                        kept_dirs.append(dname)
+                dirnames[:] = kept_dirs
+                for fname in sorted(filenames):
+                    entries.append(Path(dirpath) / fname)
         for entry in entries:
             name_lower = entry.name.lower()
             rel_str = str(entry)
@@ -307,9 +342,29 @@ def check_pstack_and_license(
             files_to_inspect.append(sf_path)
 
         if not files_to_inspect and ws_path.is_dir():
-            for candidate in ws_path.rglob("*"):
-                if candidate.is_file() and ".git" not in candidate.parts:
-                    files_to_inspect.append(candidate)
+            is_bare_home = False
+            try:
+                is_bare_home = ws_path.resolve() == Path.home().resolve() and not any(
+                    (ws_path / ln).is_file() for ln in ("LICENSE", "LICENSE.md", "LICENSE.txt")
+                )
+            except OSError:
+                is_bare_home = False
+            if not is_bare_home:
+                max_auto_files = 2500
+                for dirpath, dirnames, filenames in os.walk(ws_path, topdown=True):
+                    rel_depth = len(Path(dirpath).relative_to(ws_path).parts) if Path(dirpath) != ws_path else 0
+                    if rel_depth >= 6:
+                        dirnames[:] = []
+                    else:
+                        dirnames[:] = [d for d in sorted(dirnames) if d not in _PREFLIGHT_SKIP_DIRS]
+                    for fname in sorted(filenames):
+                        cand_f = Path(dirpath) / fname
+                        if cand_f.suffix.lower() not in _PREFLIGHT_BINARY_EXTS:
+                            files_to_inspect.append(cand_f)
+                            if len(files_to_inspect) >= max_auto_files:
+                                break
+                    if len(files_to_inspect) >= max_auto_files:
+                        break
 
         for fpath in files_to_inspect:
             norm_str = str(fpath).replace("\\", "/").lower()
@@ -360,6 +415,11 @@ def audit_host_preflight(
     staged_files: Sequence[str | os.PathLike[str]] = (),
     free_disk_gb_override: float | None = None,
     port_probe_fn: Callable[[int], Any] | None = None,
+    clean_stale_probes: bool = False,
+    probe_temp_dir: str | os.PathLike[str] | None = None,
+    stale_probe_max_age_s: float = 900.0,
+    probe_connector: bool = False,
+    connector_health_url: str | None = None,
 ) -> dict[str, Any]:
     """Run full host, disk, Windows MAX_PATH, port, pstack, and license preflight gate."""
     if not is_strict_number(min_disk_gb) or float(min_disk_gb) < 0.0:
@@ -472,10 +532,87 @@ def audit_host_preflight(
         if code not in codes:
             codes.append(code)
 
+    cleaned_probe_dirs: list[str] = []
+    reclaimed_probe_bytes = 0
+    if clean_stale_probes:
+        tmp_base = Path(probe_temp_dir) if probe_temp_dir is not None else Path(tempfile.gettempdir())
+        if tmp_base.is_dir():
+            now_s = time.time()
+            matched_entries: list[Path] = []
+            try:
+                with os.scandir(tmp_base) as it:
+                    for dent in it:
+                        if dent.name.startswith(("cook_mut_", "verify_probe_", "zerg_probe_")):
+                            try:
+                                if dent.is_dir(follow_symlinks=False):
+                                    matched_entries.append(Path(dent.path))
+                            except OSError:
+                                continue
+            except OSError:
+                matched_entries = []
+            for child in sorted(matched_entries)[:64]:
+                try:
+                    age_s = now_s - child.stat().st_mtime
+                except OSError:
+                    continue
+                if age_s >= float(stale_probe_max_age_s):
+                    sz = 0
+                    sampled = 0
+                    for dirpath_c, dirnames_c, filenames_c in os.walk(child, topdown=True):
+                        if sampled >= 256:
+                            dirnames_c[:] = []
+                            break
+                        for fn_c in filenames_c:
+                            sampled += 1
+                            try:
+                                sz += (Path(dirpath_c) / fn_c).stat().st_size
+                            except OSError:
+                                sz += 0
+                            if sampled >= 256:
+                                break
+                    shutil.rmtree(child, ignore_errors=True)
+                    if not child.exists():
+                        cleaned_probe_dirs.append(str(child))
+                        reclaimed_probe_bytes += sz
+
+    connector_health: dict[str, Any] | None = None
+    eff_h_url = connector_health_url or ("http://127.0.0.1:48765/health" if probe_connector else None)
+    if eff_h_url:
+        last_h_err = ""
+        for attempt_h in range(2):
+            try:
+                req = urllib.request.Request(eff_h_url, headers={"Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=3.5) as resp:
+                    h_data = json.loads(resp.read(262144).decode("utf-8", errors="replace"))
+                if isinstance(h_data, dict):
+                    connector_health = {
+                        "reachable": True,
+                        "status": h_data.get("status"),
+                        "version": h_data.get("version"),
+                        "busy": h_data.get("busy", 0),
+                        "busy_subagents": h_data.get("busy_subagents"),
+                        "warm_sessions": h_data.get("warm_sessions"),
+                        "reuse_pct": h_data.get("reuse_pct"),
+                        "prep_ms_p50": h_data.get("prep_ms_p50"),
+                    }
+                break
+            except (OSError, urllib.error.URLError, ValueError) as exc:
+                last_h_err = str(exc)
+                is_refused = isinstance(exc, ConnectionRefusedError) or (
+                    isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, ConnectionRefusedError)
+                )
+                if is_refused or attempt_h >= 1:
+                    connector_health = {"reachable": False, "error": last_h_err}
+                    break
+                time.sleep(0.15)
+
     ok = len(violations) == 0
 
     return {
         "command": "host-preflight",
+        "cleaned_stale_probe_dirs": cleaned_probe_dirs,
+        "reclaimed_probe_bytes": reclaimed_probe_bytes,
+        "connector_health": connector_health,
         "ok": ok,
         "passed": ok,
         "workspace_dir": ws_norm,
@@ -540,6 +677,10 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         dest="staged_files",
         help="Staged file path(s) to scan for license compliance.",
     )
+    hp.add_argument("--clean-stale-probes", action="store_true", default=False)
+    hp.add_argument("--probe-temp-dir", default=None)
+    hp.add_argument("--probe-connector", action="store_true", default=False)
+    hp.add_argument("--connector-health-url", default=None)
 
     pp = subparsers.add_parser("preflight-port", help="Probe a port and select a fallback if needed.")
     pp.add_argument("port", type=int, help="Port to check.")
@@ -570,6 +711,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             skill_roots=args.skill_roots,
             repo_license=args.repo_license,
             staged_files=args.staged_files,
+            clean_stale_probes=args.clean_stale_probes,
+            probe_temp_dir=args.probe_temp_dir,
+            probe_connector=args.probe_connector,
+            connector_health_url=args.connector_health_url,
         )
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1

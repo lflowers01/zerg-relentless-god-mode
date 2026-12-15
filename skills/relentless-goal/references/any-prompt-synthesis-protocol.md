@@ -1,4 +1,4 @@
-# Any-Prompt Synthesis Protocol (`synthesis_studio`, v3.8)
+# Any-Prompt Synthesis Protocol (`synthesis_studio`, v3.9)
 
 Use this protocol whenever `relentless-goal` + `zerg` runs on a **non-coding or hybrid prompt**: architecture memos, system designs, deep research reports, mathematical proofs, study guides, product/strategy specs, or outward-facing writing.
 

@@ -695,7 +695,7 @@ def _extract_tool_invocations_from_obj(obj: Any) -> list[tuple[str, dict[str, An
                 or node.get("ToolName_outer")
                 or (
                     node.get("name")
-                    if node.get("name") in {"read_file", "call_mcp_tool"}
+                    if (isinstance(node.get("name"), str) and (node["name"] in {"read_file", "call_mcp_tool", "run_command"} or node["name"].startswith("mcp_")))
                     or node.get("type") in {"tool_use", "tool_call", "function_call", "functionCall"}
                     else None
                 )
@@ -710,7 +710,7 @@ def _extract_tool_invocations_from_obj(obj: Any) -> list[tuple[str, dict[str, An
                 fn = fn_obj.get("name")
                 if isinstance(fn, str) and fn:
                     found.append((fn, _parse_tool_args(fn_obj.get("arguments", fn_obj.get("args")))))
-            elif isinstance(t_name, str) and t_name in {"read_file", "call_mcp_tool"}:
+            elif isinstance(t_name, str) and (t_name in {"read_file", "call_mcp_tool", "run_command"} or t_name.startswith("mcp_")):
                 raw_a = (
                     node.get("arguments")
                     if "arguments" in node
@@ -819,6 +819,7 @@ def audit_mcp_transcript_calls(
             raw_lines.append((line_no, parsed_line))
 
     read_paths_norm: set[str] = set()
+    hoisted_mcp_calls: list[dict[str, Any]] = []
     step_index = 0
 
     for line_no, entry in raw_lines:
@@ -830,12 +831,63 @@ def audit_mcp_transcript_calls(
                 if isinstance(raw_p, str) and raw_p.strip():
                     np = _normalize_fs_compare_path(raw_p)
                     read_paths_norm.add(np)
+                    if "emulatedantigravity/blocked/" in np or np.endswith("/emulatedantigravity/blocked"):
+                        b_v = {"line_number": line_no, "step_index": step_index, "tool": "read_file", "path": raw_p}
+                        violations.append(b_v)
+                        add_error(
+                            "RAW_BLOCKED_DUMP_READ",
+                            f"Line {line_no} (step {step_index}): read_file on raw blocked dump {raw_p!r} is forbidden; inspect via Python regex scripts.",
+                            **b_v,
+                        )
                     if np.endswith("/instructions.md"):
                         if np not in read_instructions:
                             read_instructions.append(np)
                     elif np.endswith(".json"):
                         if np not in read_schemas:
                             read_schemas.append(np)
+            elif tool_name == "run_command":
+                raw_cmd = str(args.get("CommandLine") or args.get("command") or "")
+                cmd_low = raw_cmd.replace("\\", "/").lower()
+                if "emulatedantigravity/blocked" in cmd_low and re.search(
+                    r"(?:^|[;|&\s])(?:cat|type|get-content|gc|more|less)\b", cmd_low
+                ):
+                    b_v = {"line_number": line_no, "step_index": step_index, "tool": "run_command", "command": raw_cmd}
+                    violations.append(b_v)
+                    add_error(
+                        "RAW_BLOCKED_DUMP_READ",
+                        f"Line {line_no} (step {step_index}): shell read of raw EmulatedAntigravity/blocked/ dump is forbidden; use a Python regex script.",
+                        **b_v,
+                    )
+            elif tool_name.startswith("mcp_") and len(tool_name) > 4:
+                rest = tool_name[4:]
+                matched_srv = ""
+                matched_tool = rest
+                schema_exists_h: bool | None = None
+                if mcp_root_path is not None and mcp_root_path.is_dir():
+                    for srv_dir in sorted(mcp_root_path.iterdir(), key=lambda p: len(p.name), reverse=True):
+                        if not srv_dir.is_dir():
+                            continue
+                        for cand_pref in (srv_dir.name, srv_dir.name.replace("-", "_"), srv_dir.name.replace("_", "-")):
+                            if rest.lower().startswith(cand_pref.lower() + "_"):
+                                matched_srv = srv_dir.name
+                                matched_tool = rest[len(cand_pref) + 1 :]
+                                schema_exists_h = (srv_dir / f"{matched_tool}.json").is_file()
+                                break
+                        if matched_srv:
+                            break
+                if not matched_srv and "_" in rest:
+                    matched_srv, matched_tool = rest.split("_", 1)
+                hoisted_mcp_calls.append(
+                    {
+                        "line_number": line_no,
+                        "step_index": step_index,
+                        "hoisted_name": tool_name,
+                        "ServerName": matched_srv,
+                        "ToolName": matched_tool,
+                        "schema_hoisted": True,
+                        "schema_exists_on_disk": schema_exists_h,
+                    }
+                )
             elif tool_name == "call_mcp_tool":
                 server = str(args.get("ServerName") or args.get("server_name") or args.get("server") or "").strip()
                 mcp_tool = str(args.get("ToolName") or args.get("tool_name") or args.get("tool") or "").strip()
@@ -942,6 +994,7 @@ def audit_mcp_transcript_calls(
         "valid": ok,
         "subcommand": "audit-mcp-transcript",
         "checked_mcp_calls": len(checked_calls),
+        "hoisted_mcp_calls": hoisted_mcp_calls,
         "calls": checked_calls,
         "violations": violations,
         "read_schemas": read_schemas,

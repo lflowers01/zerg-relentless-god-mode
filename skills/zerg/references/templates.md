@@ -1,10 +1,10 @@
-# ZERG Templates, Topologies, and Orchestration Recipes (v3.8)
+# ZERG Templates, Topologies, and Orchestration Recipes (v3.9)
 
-Copy-ready v3.8 schemas for `dag_swarm`, `tournament`, `synthesis_studio`, single-writer `scout_synth`, and `depth3` (`max_depth: 3`) task graphs (`5` valid graph JSON blocks total), T3 delegation waves, `<450`-token 3-zone `compile-brief` capsules (`<SUBAGENT-STOP>`), 28-skill `pstack` + `formal-verify` mappings, and low-disk shared fallback.
+Copy-ready v3.9 schemas for `dag_swarm`, `tournament`, `synthesis_studio`, single-writer `scout_synth`, and `depth3` (`max_depth: 3`) task graphs (`5` valid graph JSON blocks total), T3 delegation waves, `<450`-token 3-zone `compile-brief` capsules (`<SUBAGENT-STOP>`), 28-skill `pstack` + `formal-verify` mappings, and low-disk shared fallback.
 
 ## 1. Deterministic validation CLI (`scripts/zerg_validate.py` & `cook_audit.py`)
 
-See [cli-quick-reference.md](cli-quick-reference.md) for the complete v3.8 flag and subcommand matrix:
+See [cli-quick-reference.md](cli-quick-reference.md) for the complete v3.9 flag and subcommand matrix:
 
 ```bash
 python ~/.agents/skills/zerg/scripts/zerg_validate.py route-plan .gsd/specs/<feature>/route.json --repo . --cook-mode --json
@@ -15,7 +15,7 @@ python ~/.agents/skills/zerg/scripts/zerg_validate.py delegation .gsd/specs/<fea
 python ~/.agents/skills/zerg/scripts/zerg_validate.py score-tournament scratch/candidates.json --run-tests --json
 python ~/.agents/skills/zerg/scripts/zerg_validate.py harvest-wave .gsd/specs/<feature>/wave1-handles.json --brain-root <brainDir> --require-killed --json
 python ~/.agents/skills/zerg/scripts/zerg_validate.py orphans --root . --src src --entry src/cli/main.py --asset-dirs assets --require-pbr --json
-python ~/.agents/skills/zerg/scripts/zerg_validate.py skill-lint ~/.agents/skills --strict-ecosystem --json
+python ~/.agents/skills/zerg/scripts/zerg_validate.py skill-lint ~/.agents/skills --skill zerg --skill relentless-goal --strict-ecosystem --json
 python ~/.agents/skills/relentless-goal/scripts/cook_audit.py host-preflight . --min-disk-gb 12.0 --json
 python ~/.agents/skills/relentless-goal/scripts/cook_audit.py tournament-fuse scratch/cand_a --inspirations scratch/cand_b scratch/cand_c --test-cmd "pytest -q" --ablate-hunks --json
 python ~/.agents/skills/relentless-goal/scripts/cook_audit.py checkpoint-deliverable scratch/staging_out.md --target deliverables/solution.md --json
@@ -30,7 +30,7 @@ Use when `rho_ast < 0.35` and `b_edge >= 1` (`3-8+` disjoint builders, `<= 3` fi
 ```json
 {
   "feature": "codec-pkg",
-  "version": "3.8",
+  "version": "3.9",
   "topology": "dag_swarm",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
@@ -132,7 +132,7 @@ Use when `immutable_harness_files` is locked on a `1-3` file kernel, state machi
 ```json
 {
   "feature": "parser-100x",
-  "version": "3.8",
+  "version": "3.9",
   "topology": "tournament",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
@@ -235,7 +235,7 @@ Use for architecture memos, research syntheses, formal proofs, or specs (zero fo
 ```json
 {
   "feature": "regional-cache-architecture-memo",
-  "version": "3.8",
+  "version": "3.9",
   "topology": "synthesis_studio",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
@@ -337,7 +337,7 @@ Use when `2-10` files share coupled schemas, fixtures, rollups, UI, and summary 
 ```json
 {
   "feature": "telemetry-pipeline-cohesive",
-  "version": "3.8",
+  "version": "3.9",
   "topology": "scout_synth",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
@@ -429,7 +429,7 @@ Use when opt-in `max_depth: 3..5` (`swarms inside the swarms`) is requested or w
 ```json
 {
   "feature": "hierarchical-storage-engine",
-  "version": "3.8",
+  "version": "3.9",
   "topology": "dag_swarm",
   "provider_lock": "emulated_antigravity",
   "max_depth": 3,
