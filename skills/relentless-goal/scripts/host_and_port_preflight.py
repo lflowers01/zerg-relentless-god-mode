@@ -284,13 +284,42 @@ def check_pstack_and_license(
             if candidate.exists():
                 roots_to_scan.append(candidate)
 
+    is_home_ws = False
+    try:
+        is_home_ws = ws_path.resolve() == Path.home().resolve()
+    except OSError:
+        is_home_ws = False
+    explicit_skill_roots = bool(skill_roots)
+    linter_self_files = frozenset({"ecosystem_skill_lint.py", "host_and_port_preflight.py"})
+
     conflict_paths: list[str] = []
     for root in roots_to_scan:
         if not root.exists():
             continue
         entries: list[Path] = []
+        auto_home_skills = (not explicit_skill_roots) and is_home_ws and root.name.lower() == "skills"
         if root.is_file():
             entries.append(root)
+        elif auto_home_skills:
+            try:
+                with os.scandir(root) as it_sk:
+                    for dent in it_sk:
+                        dl = dent.name.lower()
+                        if "poteto-mode" in dl or "poteto_mode" in dl or "session-start" in dl or "session_start" in dl:
+                            conflict_paths.append(dent.path)
+                            continue
+                        if dent.is_dir(follow_symlinks=False):
+                            sk_p = Path(dent.path)
+                            for h_rel in ("hooks", ".claude/hooks", "hooks.json", "plugin.json"):
+                                h_cand = sk_p / h_rel
+                                if h_cand.is_file():
+                                    entries.append(h_cand)
+                                elif h_cand.is_dir():
+                                    for dp_h, _, fns_h in os.walk(h_cand):
+                                        for fn_h in sorted(fns_h):
+                                            entries.append(Path(dp_h) / fn_h)
+            except OSError:
+                entries = []
         else:
             entries.append(root)
             for dirpath, dirnames, filenames in os.walk(root, topdown=True):
@@ -308,8 +337,15 @@ def check_pstack_and_license(
         for entry in entries:
             name_lower = entry.name.lower()
             rel_str = str(entry)
+            norm_pos = rel_str.replace("\\", "/").lower()
             if "poteto-mode" in name_lower or "poteto_mode" in name_lower or "session-start" in name_lower or "session_start" in name_lower:
                 conflict_paths.append(rel_str)
+                continue
+            if entry.name in linter_self_files or any(
+                seg in norm_pos for seg in ("/zerg/scripts/", "/relentless-goal/scripts/", "/zerg/tests/", "/relentless-goal/tests/")
+            ):
+                continue
+            if entry.name == "SKILL.md" and entry.parent.name == "figure-it-out" and not (entry.parent.parent / "poteto-mode").exists():
                 continue
             if entry.is_file() and entry.suffix.lower() in {".md", ".json", ".py", ".sh", ".ps1", ".js", ".ts", ".yaml", ".yml", ""}:
                 content = _read_text_safe(entry)

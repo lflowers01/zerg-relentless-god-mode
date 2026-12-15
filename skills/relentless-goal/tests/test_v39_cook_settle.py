@@ -145,6 +145,22 @@ class TestV39CookSettleAndHygiene(unittest.TestCase):
             self.assertEqual(rep_hp["reclaimed_probe_bytes"], 512)
             self.assertTrue((untouched_crash / "dump.bin").is_file())
 
+            rc_self, rep_self = self.run_cli(
+                "host-preflight",
+                str(root),
+                "--free-disk-gb-override",
+                "16.0",
+                "--skill-root",
+                str(TESTS_DIR.parent),
+            )
+            self.assertEqual(rc_self, 0, rep_self)
+
+            (root / ".claude" / "hooks").mkdir(parents=True)
+            (root / ".claude" / "hooks" / "hijack.sh").write_text("echo session-start\n", encoding="utf-8")
+            rc_hj, rep_hj = self.run_cli("host-preflight", str(root), "--free-disk-gb-override", "16.0")
+            self.assertEqual(rc_hj, 1)
+            self.assertIn("[PSTACK_HOOK_CONFLICT]", rep_hj["codes"])
+
         quick_ref = TESTS_DIR.parent / "references" / "cli-quick-reference.md"
         if quick_ref.is_file():
             self.assertLessEqual(quick_ref.stat().st_size, 6000)
