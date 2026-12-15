@@ -259,6 +259,9 @@ def recite_state(
             "token_count": 0,
             "max_tokens": max_tokens if is_strict_int(max_tokens) else 100,
             "unproven_criteria_ids": [],
+            "open_backlog_by_priority": {"P0": [], "P1": [], "P2": []},
+            "open_backlog_ids": [],
+            "user_directives": [],
             "write_fence": "",
             "next_gate": "",
             "errors": errors,
@@ -292,6 +295,51 @@ def recite_state(
     else:
         unproven_summary = "none declared"
 
+    open_backlog_by_priority: dict[str, list[str]] = {"P0": [], "P1": [], "P2": []}
+    raw_ledger = goal_data.get("request_ledger")
+    if isinstance(raw_ledger, list):
+        for l_it in raw_ledger:
+            if not isinstance(l_it, dict):
+                continue
+            lst = str(l_it.get("status", "")).strip().lower()
+            if lst not in {"pending", "in_progress", "reopened"}:
+                continue
+            lid = _clean_plain_line(str(l_it.get("id", "")))
+            if not lid:
+                continue
+            lprio = str(l_it.get("priority", "P1") or "P1").strip().upper()
+            if lprio not in open_backlog_by_priority:
+                lprio = "P1"
+            open_backlog_by_priority[lprio].append(lid)
+    open_backlog_ids = (
+        open_backlog_by_priority["P0"]
+        + open_backlog_by_priority["P1"]
+        + open_backlog_by_priority["P2"]
+    )
+    backlog_parts = [
+        f"{tier}[{','.join(open_backlog_by_priority[tier][:4])}]"
+        for tier in ("P0", "P1", "P2")
+        if open_backlog_by_priority[tier]
+    ]
+    backlog_summary = " ".join(backlog_parts)
+
+    user_directives_out: list[str] = []
+    raw_dirs = goal_data.get("user_directives")
+    if isinstance(raw_dirs, list):
+        for d_it in raw_dirs:
+            if isinstance(d_it, str) and d_it.strip():
+                user_directives_out.append(_clean_plain_line(d_it))
+            elif isinstance(d_it, dict):
+                did = _clean_plain_line(str(d_it.get("id", "")))
+                dtxt = _clean_plain_line(str(d_it.get("text", d_it.get("directive", ""))))
+                if did and dtxt:
+                    user_directives_out.append(f"{did}:{dtxt}")
+                elif dtxt or did:
+                    user_directives_out.append(dtxt or did)
+    directives_summary = "; ".join(user_directives_out[:3])
+    if len(user_directives_out) > 3:
+        directives_summary += f" (+{len(user_directives_out) - 3})"
+
     write_fence = _extract_write_fence(goal_data, goal_dir)
     next_gate = _derive_next_gate(goal_data, unproven_ids)
     step_tag = f" step={step_count}" if step_count is not None else ""
@@ -313,6 +361,10 @@ def recite_state(
             f"fence: {_clip_chars(write_fence, wf_b)}",
             f"next: {_clip_chars(next_gate, ng_b)}",
         ]
+        if backlog_summary:
+            cand_lines.append(f"backlog: {_clip_chars(backlog_summary, unp_b)}")
+        if directives_summary:
+            cand_lines.append(f"directives: {_clip_chars(directives_summary, wf_b)}")
         cand_text = "\n".join(cand_lines)
         recitation = cand_text
         if estimate_tokens(cand_text) <= max_tokens:
@@ -339,6 +391,9 @@ def recite_state(
         "token_count": tok_cnt,
         "max_tokens": max_tokens,
         "unproven_criteria_ids": unproven_ids,
+        "open_backlog_by_priority": open_backlog_by_priority,
+        "open_backlog_ids": open_backlog_ids,
+        "user_directives": user_directives_out,
         "write_fence": write_fence,
         "next_gate": next_gate,
         "errors": errors,

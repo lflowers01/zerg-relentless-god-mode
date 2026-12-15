@@ -37,6 +37,8 @@ shutil.rmtree(Path(__file__).resolve().parent / "__pycache__", ignore_errors=Tru
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import asset_and_keybind_audit  # noqa: E402
+import backlog_guard
+import l0_and_tools_guard  # noqa: E402
 import check_benchmark  # noqa: E402
 import check_formal_proof  # noqa: E402
 import check_ml_quant  # noqa: E402
@@ -784,6 +786,32 @@ def _validate_exhaustion_audit(
                 else:
                     consecutive_zero_findings = 0
 
+            consecutive_micro_overcook = 0
+            for entry in log_val:
+                if isinstance(entry, dict) and "findings" in entry and entry["findings"] == []:
+                    r_delta: float | None = None
+                    if "score_before" in entry and "score_after" in entry:
+                        sb_v, sa_v = entry["score_before"], entry["score_after"]
+                        if _is_finite_number(sb_v) and _is_finite_number(sa_v):
+                            r_delta = (float(sa_v) - float(sb_v)) if higher_is_better else (float(sb_v) - float(sa_v))
+                    elif "delta" in entry and _is_finite_number(entry["delta"]):
+                        r_delta = float(entry["delta"])
+                    elif "score_delta" in entry and _is_finite_number(entry["score_delta"]):
+                        r_delta = float(entry["score_delta"])
+                    if r_delta is not None and 0.0 < r_delta < 0.001:
+                        consecutive_micro_overcook += 1
+                        if consecutive_micro_overcook >= 2:
+                            errors.append(
+                                f"[SUPER_OVERCOOK_SPIN] Field '{label}.{log_key}' has >= 2 consecutive "
+                                "rounds with negligible gain (0 < delta < 0.001) and empty 'findings': [] "
+                                "- stop immediately instead of micro-polishing past exhaustion."
+                            )
+                            break
+                    else:
+                        consecutive_micro_overcook = 0
+                else:
+                    consecutive_micro_overcook = 0
+
     if "remaining_credible_improvements" not in audit_obj:
         errors.append(
             f"Field '{label}.remaining_credible_improvements' is required and must be []."
@@ -1070,9 +1098,9 @@ def _validate_cook_mode(
 
     if "max_recursion_depth" in cook_mode:
         mrd = cook_mode["max_recursion_depth"]
-        if not _is_strict_int(mrd) or not (2 <= mrd <= 5):
+        if not _is_strict_int(mrd) or mrd < 2:
             errors.append(
-                f"Field 'cook_mode.max_recursion_depth' must be an integer in 2..5 (got {mrd!r})."
+                f"Field 'cook_mode.max_recursion_depth' must be an integer >= 2 (got {mrd!r})."
             )
     return cook_mode_active
 
@@ -1152,6 +1180,13 @@ def _extract_consecutive_clean_passes(goal: dict[str, Any], errors: list[str]) -
     return max(candidates, default=0)
 
 
+def _has_backlog_state(goal: dict[str, Any]) -> bool:
+    return any(
+        key in goal and goal[key] is not None
+        for key in ("request_ledger", "workstreams", "user_requirements", "ledger_history_ids")
+    )
+
+
 def audit_stop_gate(
     goal_path: Path,
     require_complete: bool = False,
@@ -1164,6 +1199,7 @@ def audit_stop_gate(
     check_evidence_paths: bool = False,
     receipt_dir: Path | None = None,
     require_consecutive_clean_passes: int = 0,
+    baseline_goal_path: Path | None = None,
 ) -> dict[str, Any]:
     errors: list[str] = []
     monotonic_score_check = bool(monotonic_score_check or require_monotonic_scores)
@@ -1583,6 +1619,20 @@ def audit_stop_gate(
                 f"[INSUFFICIENT_CONSECUTIVE_CLEAN_PASSES] Goal records {observed_clean_passes} consecutive clean pass(es), "
                 f"but --require-consecutive-clean-passes requires >= {require_consecutive_clean_passes}."
             )
+
+    if _has_backlog_state(goal) or baseline_goal_path is not None:
+        bg_report = backlog_guard.check_backlog(
+            goal_path,
+            baseline_goal_source=baseline_goal_path,
+            require_complete=enforce_complete,
+            check_evidence_paths=check_evidence_paths,
+            cook_mode=bool(cook_mode_active or require_cook_mode),
+        )
+        result["backlog_checked"] = True
+        result["open_unblocked_ids"] = bg_report.get("open_unblocked_ids", [])
+        for bg_err in bg_report["errors"]:
+            if bg_err not in errors:
+                errors.append(bg_err)
 
     result["passed"] = len(errors) == 0
     _record_gate_receipt(receipt_dir, gate="stop-gate", target_path=goal_path, passed=result["passed"])
@@ -2061,6 +2111,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.add_argument("--require-receipts", action="store_true")
     p_gate.add_argument("--check-evidence-paths", action="store_true")
     p_gate.add_argument("--require-consecutive-clean-passes", type=int, default=0)
+    p_gate.add_argument("--baseline-goal", "--prev-goal", dest="baseline_goal", type=Path, default=None)
     p_gate.add_argument("--receipt-dir", type=Path, default=None)
     p_gate.add_argument("--json", dest="json_sub", action="store_true", help=argparse.SUPPRESS)
 
@@ -2135,6 +2186,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--context-mode", choices=["rich_context_provided", "zero_shot_grounded"], default="rich_context_provided")
     p_init.add_argument("--criterion", action="append", default=[])
     p_init.add_argument("--max-recursion-depth", type=int, default=2)
+    p_init.add_argument("--allow-reset", action="store_true", default=False)
     p_init.add_argument("--json", dest="json_sub", action="store_true", help=argparse.SUPPRESS)
 
     p_close = subparsers.add_parser("close-goal", help="Reconcile active_operations=[], populate skeptic_pass & exhaustion_audit, and verify stop-gate.")
@@ -2369,6 +2421,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ro.add_argument("--live-threads", default=None)
     p_ro.add_argument("--active-subagents", default=None)
     p_ro.add_argument("--fix-in-place", action="store_true")
+    p_ro.add_argument("--baseline-goal", "--prev-goal", dest="baseline_goal", type=Path, default=None)
+    p_ro.add_argument("--task-graph", type=Path, default=None)
+    p_ro.add_argument("--wave", type=Path, default=None)
+    p_ro.add_argument("--require-complete", action="store_true")
     p_ro.add_argument("--receipt-dir", type=Path, default=None)
     p_ro.add_argument("--json", dest="json_sub", action="store_true", help=argparse.SUPPRESS)
 
@@ -2402,6 +2458,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_ca.add_argument("--json", dest="json_sub", action="store_true", help=argparse.SUPPRESS)
 
     settle_guard.register_settle_subparsers(subparsers, for_cook_audit=True)
+    backlog_guard.register_backlog_subparsers(subparsers, for_cook_audit=True)
+    p_l0c = subparsers.add_parser('l0-plan', help='Evaluate >=1%% L0 prior-art research gate and local-only skill/MCP matcher.')
+    p_l0c.add_argument('plan_path', nargs='?', type=Path, default=None, help='Goal or plan JSON path.')
+    p_l0c.add_argument('--repo', type=Path, default=None, help='Repo root for resolving prior_art_refs.')
+    p_l0c.add_argument('--refs', nargs='*', default=None, help='Optional prior_art_refs to record on plan_path.')
+    p_l0c.add_argument('--query', nargs='*', default=None, help='Optional research queries performed.')
+    p_l0c.add_argument('--required', action='store_true', default=False, help='Force research_benefit_pct >= 1.')
+    p_l0c.add_argument('--no-research-rationale', default=None, help='Explicit self-contained local rationale.')
+    p_l0c.add_argument('--skills-dir', type=Path, default=None)
+    p_l0c.add_argument('--mcp-dir', type=Path, default=None)
+    p_l0c.add_argument('--task', default=None)
+    p_l0c.add_argument('--receipt-dir', type=Path, default=None)
+    p_l0c.add_argument('--json', dest='json_sub', action='store_true', help=argparse.SUPPRESS)
 
     p_mc = subparsers.add_parser("check-marker-comments", help="Verify protected marker comments (Source read at <sha>, ponytail:) are preserved across edits.")
     p_mc.add_argument("before_source")
@@ -3220,26 +3289,123 @@ def audit_init_goal(
     context_mode: str = "rich_context_provided",
     criteria_texts: Sequence[str] = (),
     max_recursion_depth: int = 2,
+    allow_reset: bool = False,
 ) -> dict[str, Any]:
-    if not _is_strict_int(max_recursion_depth) or not (2 <= max_recursion_depth <= 5):
+    if not _is_strict_int(max_recursion_depth) or max_recursion_depth < 2:
         return {
             "command": "init-goal",
             "file": str(goal_path),
             "passed": False,
             "errors": [
-                f"Field 'cook_mode.max_recursion_depth' must be an integer in 2..5 (got {max_recursion_depth!r})."
+                f"Field 'cook_mode.max_recursion_depth' must be an integer >= 2 (got {max_recursion_depth!r})."
             ],
         }
-    crits = list(criteria_texts) or ["Deliverable verified end-to-end with zero unresolved L5 defects"]
+
+    existing_goal: dict[str, Any] | None = None
+    if goal_path.is_file() and not allow_reset:
+        try:
+            loaded_existing = json.loads(
+                goal_path.read_text(encoding="utf-8-sig"),
+                parse_constant=_reject_nonstandard_json_constant,
+            )
+        except (OSError, ValueError) as exc:
+            return {
+                "command": "init-goal",
+                "file": str(goal_path),
+                "passed": False,
+                "errors": [
+                    f"Existing goal file {goal_path} contains invalid JSON ({exc}); pass --allow-reset to overwrite."
+                ],
+            }
+        if not isinstance(loaded_existing, dict):
+            return {
+                "command": "init-goal",
+                "file": str(goal_path),
+                "passed": False,
+                "errors": [
+                    f"Existing goal file {goal_path} root must be a JSON object; pass --allow-reset to overwrite."
+                ],
+            }
+        existing_goal = loaded_existing
+
+    explicit_crits = [c.strip() for c in criteria_texts if isinstance(c, str) and c.strip()]
+    merged_criteria: list[dict[str, Any]] = []
+    used_cids: set[str] = set()
+    preserved_existing = False
+
+    if existing_goal is not None:
+        has_ledger = _has_backlog_state(existing_goal) or len(backlog_guard.extract_ledger_items(existing_goal)) > 0
+        raw_ec = existing_goal.get("criteria")
+        has_crit = isinstance(raw_ec, list) and len(raw_ec) > 0
+        has_dirs = isinstance(existing_goal.get("user_directives"), list) and len(existing_goal.get("user_directives")) > 0
+        if has_ledger or has_crit or has_dirs:
+            preserved_existing = True
+            if isinstance(raw_ec, list):
+                for idx_c, ec in enumerate(raw_ec, 1):
+                    if not isinstance(ec, dict):
+                        continue
+                    ec_copy = copy.deepcopy(ec)
+                    cid_val = ec_copy.get("id")
+                    cid_str = cid_val.strip() if isinstance(cid_val, str) and cid_val.strip() else f"C{idx_c}"
+                    while cid_str in used_cids:
+                        cid_str = f"{cid_str}_{idx_c}"
+                    used_cids.add(cid_str)
+                    ec_copy["id"] = cid_str
+                    acc_val = ec_copy.get("acceptance")
+                    if not isinstance(acc_val, str) or not acc_val.strip():
+                        ec_copy["acceptance"] = f"Preserved criterion {cid_str}"
+                    st_val = ec_copy.get("status")
+                    if not isinstance(st_val, str) or st_val not in VALID_CRITERION_STATUSES:
+                        st_val = "in_progress"
+                    ev_val = ec_copy.get("evidence")
+                    valid_ev = (
+                        isinstance(ev_val, list)
+                        and len(ev_val) > 0
+                        and all(isinstance(x, (str, dict)) and _is_recorded(x) for x in ev_val)
+                    )
+                    if st_val == "proven" and not valid_ev:
+                        st_val = "in_progress"
+                    ec_copy["status"] = st_val
+                    if not isinstance(ev_val, list):
+                        ec_copy["evidence"] = []
+                    merged_criteria.append(ec_copy)
+
+    existing_acceptances = {str(c.get("acceptance", "")).strip() for c in merged_criteria}
+    next_idx = 1
+    target_new_crits = (
+        explicit_crits
+        if merged_criteria
+        else (explicit_crits or ["Deliverable verified end-to-end with zero unresolved L5 defects"])
+    )
+    for txt in target_new_crits:
+        if txt in existing_acceptances:
+            continue
+        while f"C{next_idx}" in used_cids:
+            next_idx += 1
+        new_cid = f"C{next_idx}"
+        used_cids.add(new_cid)
+        existing_acceptances.add(txt)
+        merged_criteria.append({"id": new_cid, "acceptance": txt, "status": "in_progress", "evidence": []})
+        next_idx += 1
+
+    revision_val = 1
+    prior_refs: list[Any] = []
+    if preserved_existing and existing_goal is not None:
+        prev_rev = existing_goal.get("revision", 1)
+        revision_val = (int(prev_rev) + 1) if _is_strict_int(prev_rev) and int(prev_rev) >= 1 else 2
+        raw_prefs = existing_goal.get("prior_art_refs")
+        if isinstance(raw_prefs, list) and all(isinstance(r, (str, dict)) and _is_recorded(r) for r in raw_prefs):
+            prior_refs = copy.deepcopy(raw_prefs)
+
     goal_obj: dict[str, Any] = {
         "id": goal_id.strip(),
         "objective": objective.strip(),
-        "revision": 1,
+        "revision": revision_val,
         "status": "active",
         "task_criticality": "critical",
         "scope_mode": scope_mode,
         "context_mode": context_mode,
-        "prior_art_refs": [],
+        "prior_art_refs": prior_refs,
         "project_dimensions_audited": [
             "core_functional_correctness_and_boundaries",
             "cleanroom_runtime_and_output_parity",
@@ -3255,21 +3421,78 @@ def audit_init_goal(
             "Measure executed output quality, never speed; stop immediately once unresolved_defects == 0 and remaining_credible_improvements == [].",
             "Route all subagents strictly to emulated_antigravity on gemini-4-carbon (high) or neon/hydrogen (xhigh); never use flash models.",
         ],
-        "criteria": [
-            {"id": f"C{idx}", "acceptance": txt, "status": "in_progress", "evidence": []}
-            for idx, txt in enumerate(crits, 1)
-        ],
+        "criteria": merged_criteria,
         "active_operations": [],
         "next_action": "Execute L1 yardstick lock and worker waves",
     }
+    if preserved_existing and existing_goal is not None:
+        existing_items = [copy.deepcopy(it) for it in backlog_guard.extract_ledger_items(existing_goal)]
+        merged_hist: list[str] = []
+        raw_hist = existing_goal.get("ledger_history_ids")
+        if isinstance(raw_hist, list):
+            for hid in raw_hist:
+                if isinstance(hid, str) and hid.strip() and hid.strip() not in merged_hist:
+                    merged_hist.append(hid.strip())
+        for it in existing_items:
+            it_id = it.get("id")
+            if isinstance(it_id, str) and it_id.strip() and it_id.strip() not in merged_hist:
+                merged_hist.append(it_id.strip())
+        if existing_items or any(k in existing_goal for k in ("request_ledger", "workstreams", "user_requirements")):
+            goal_obj["request_ledger"] = existing_items
+        if merged_hist or "ledger_history_ids" in existing_goal or "request_ledger" in goal_obj:
+            goal_obj["ledger_history_ids"] = merged_hist
+        raw_dirs = existing_goal.get("user_directives")
+        if isinstance(raw_dirs, list) and len(raw_dirs) > 0:
+            goal_obj["user_directives"] = copy.deepcopy(raw_dirs)
+        merged_dhist: list[str] = []
+        raw_dhist = existing_goal.get("directive_history_ids")
+        if isinstance(raw_dhist, list):
+            for dhid in raw_dhist:
+                if isinstance(dhid, str) and dhid.strip() and dhid.strip() not in merged_dhist:
+                    merged_dhist.append(dhid.strip())
+        for d_k, _ in backlog_guard._extract_directives(existing_goal):
+            if d_k not in merged_dhist:
+                merged_dhist.append(d_k)
+        if merged_dhist or "directive_history_ids" in existing_goal or "user_directives" in goal_obj:
+            goal_obj["directive_history_ids"] = merged_dhist
+        raw_dirs = existing_goal.get("user_directives")
+        if isinstance(raw_dirs, list) and len(raw_dirs) > 0:
+            goal_obj["user_directives"] = copy.deepcopy(raw_dirs)
+        merged_dhist: list[str] = []
+        raw_dhist = existing_goal.get("directive_history_ids")
+        if isinstance(raw_dhist, list):
+            for dhid in raw_dhist:
+                if isinstance(dhid, str) and dhid.strip() and dhid.strip() not in merged_dhist:
+                    merged_dhist.append(dhid.strip())
+        for d_k, _ in backlog_guard._extract_directives(existing_goal):
+            if d_k not in merged_dhist:
+                merged_dhist.append(d_k)
+        if merged_dhist or "directive_history_ids" in existing_goal or "user_directives" in goal_obj:
+            goal_obj["directive_history_ids"] = merged_dhist
+        raw_dirs = existing_goal.get("user_directives")
+        if isinstance(raw_dirs, list) and len(raw_dirs) > 0:
+            goal_obj["user_directives"] = copy.deepcopy(raw_dirs)
+        merged_dhist: list[str] = []
+        raw_dhist = existing_goal.get("directive_history_ids")
+        if isinstance(raw_dhist, list):
+            for dhid in raw_dhist:
+                if isinstance(dhid, str) and dhid.strip() and dhid.strip() not in merged_dhist:
+                    merged_dhist.append(dhid.strip())
+        for d_k, _ in backlog_guard._extract_directives(existing_goal):
+            if d_k not in merged_dhist:
+                merged_dhist.append(d_k)
+        if merged_dhist or "directive_history_ids" in existing_goal or "user_directives" in goal_obj:
+            goal_obj["directive_history_ids"] = merged_dhist
+
     if scope_mode == "user_bounded" and user_scope_boundary:
         goal_obj["user_scope_boundary"] = user_scope_boundary
     goal_path.parent.mkdir(parents=True, exist_ok=True)
-    goal_path.write_text(json.dumps(goal_obj, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_text(goal_path, json.dumps(goal_obj, indent=2) + "\n")
     gate = audit_stop_gate(goal_path, require_cook_mode=True)
     return {
         "command": "init-goal",
         "file": str(goal_path),
+        "preserved_existing": preserved_existing,
         "passed": gate["passed"],
         "errors": gate["errors"],
     }
@@ -3335,7 +3558,20 @@ def audit_close_goal(
         else:
             crit["status"] = "proven"
 
+    if _has_backlog_state(goal):
+        bg_pre = backlog_guard.check_backlog(
+            goal_path,
+            require_complete=True,
+            check_evidence_paths=check_evidence_paths,
+            cook_mode=True,
+        )
+        if not bg_pre["passed"]:
+            for bg_err in bg_pre["errors"]:
+                if bg_err not in pre_errors:
+                    pre_errors.append(bg_err)
+
     if pre_errors:
+        _record_gate_receipt(receipt_dir, gate="close-goal", target_path=goal_path, passed=False)
         return {"command": "close-goal", "file": str(goal_path), "passed": False, "errors": pre_errors}
 
     goal["status"] = "complete"
@@ -6076,6 +6312,10 @@ def audit_reconcile_ops(
     live_threads_json: Any = None,
     active_subagents_json: Any = None,
     fix_in_place: bool = False,
+    baseline_goal_path: Any = None,
+    task_graph_path: Any = None,
+    wave_path: Any = None,
+    require_complete: bool = False,
     receipt_dir: Path | None = None,
 ) -> dict[str, Any]:
     report = reconcile_and_encoding_gates.audit_reconcile_ops(
@@ -6083,9 +6323,95 @@ def audit_reconcile_ops(
         live_threads_json=live_threads_json,
         active_subagents_json=active_subagents_json,
         fix_in_place=fix_in_place,
+        baseline_goal_path=baseline_goal_path,
+        task_graph_path=task_graph_path,
+        wave_path=wave_path,
+        require_complete=require_complete,
     )
     report["command"] = "reconcile-ops"
     _record_gate_receipt(receipt_dir, gate="reconcile-ops", target_path=Path(goal_path), passed=report["passed"])
+    return report
+
+
+def audit_backlog_sync(
+    goal_path: Path | str,
+    *,
+    adds: Sequence[str] = (),
+    reopens: Sequence[str] = (),
+    proves: Sequence[str] = (),
+    cancels: Sequence[str] = (),
+    cancel_evidence: str | None = None,
+    evidence_paths: Sequence[str] = (),
+    depends_on: Sequence[str] = (),
+    requires_runtime: bool = False,
+    runtime_verified: bool = False,
+    l5_verified: bool = False,
+    turn_index: int | None = None,
+    baseline_goal_path: Path | str | None = None,
+    receipt_dir: Path | None = None,
+) -> dict[str, Any]:
+    report = backlog_guard.sync_backlog(
+        goal_path,
+        adds=adds,
+        reopens=reopens,
+        proves=proves,
+        cancels=cancels,
+        cancel_evidence=cancel_evidence,
+        evidence_paths=evidence_paths,
+        depends_on=depends_on,
+        requires_runtime=requires_runtime,
+        runtime_verified=runtime_verified,
+        l5_verified=l5_verified,
+        turn_index=turn_index,
+        baseline_goal_path=baseline_goal_path,
+    )
+    report["command"] = "backlog-sync"
+    report["passed"] = bool(report.get("ok"))
+    seed_p = Path(baseline_goal_path) if baseline_goal_path is not None else None
+    _record_gate_receipt(
+        receipt_dir,
+        gate="backlog-sync",
+        target_path=Path(goal_path),
+        passed=report["passed"],
+        seed_path=seed_p,
+    )
+    return report
+
+
+def audit_check_backlog(
+    goal_path: Path | str,
+    *,
+    baseline_goal_path: Path | str | None = None,
+    task_graph_path: Path | str | None = None,
+    wave_path: Path | str | None = None,
+    require_complete: bool = False,
+    require_verification_lane: bool = False,
+    require_runtime_verification: bool = False,
+    check_evidence_paths: bool = False,
+    cook_mode: bool = False,
+    receipt_dir: Path | None = None,
+) -> dict[str, Any]:
+    report = backlog_guard.check_backlog(
+        goal_path,
+        baseline_goal_source=baseline_goal_path,
+        task_graph_source=task_graph_path,
+        wave_source=wave_path,
+        require_complete=require_complete,
+        require_verification_lane=require_verification_lane,
+        require_runtime_verification=require_runtime_verification,
+        check_evidence_paths=check_evidence_paths,
+        cook_mode=cook_mode,
+    )
+    report["command"] = "check-backlog"
+    report["passed"] = bool(report.get("ok"))
+    seed_p = Path(baseline_goal_path) if baseline_goal_path is not None else None
+    _record_gate_receipt(
+        receipt_dir,
+        gate="check-backlog",
+        target_path=Path(goal_path),
+        passed=report["passed"],
+        seed_path=seed_p,
+    )
     return report
 
 
@@ -6368,6 +6694,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             check_evidence_paths=args.check_evidence_paths,
             receipt_dir=args.receipt_dir,
             require_consecutive_clean_passes=args.require_consecutive_clean_passes,
+            baseline_goal_path=args.baseline_goal,
         )
     elif args.subcommand == "fixture-integrity":
         report = audit_fixture_integrity(
@@ -6449,6 +6776,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             context_mode=args.context_mode,
             criteria_texts=args.criterion,
             max_recursion_depth=args.max_recursion_depth,
+            allow_reset=args.allow_reset,
         )
     elif args.subcommand == "close-goal":
         report = audit_close_goal(
@@ -6711,6 +7039,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             live_threads_json=args.live_threads,
             active_subagents_json=args.active_subagents,
             fix_in_place=args.fix_in_place,
+            baseline_goal_path=args.baseline_goal,
+            task_graph_path=args.task_graph,
+            wave_path=args.wave,
+            require_complete=args.require_complete,
             receipt_dir=args.receipt_dir,
         )
     elif args.subcommand == "check-encoding":
@@ -6771,6 +7103,67 @@ def main(argv: Sequence[str] | None = None) -> int:
             tool_call_ttl_s=float(args.tool_call_ttl_s),
             receipt_dir=args.receipt_dir,
         )
+    elif args.subcommand in ("backlog-sync", "sync-backlog"):
+        report = backlog_guard.sync_backlog(
+            args.goal_path,
+            adds=list(args.adds or ()),
+            priority=getattr(args, "priority", None),
+            directives=list(getattr(args, "directives", None) or ()),
+            reopens=list(args.reopens or ()),
+            proves=list(args.proves or ()),
+            cancels=list(args.cancels or ()),
+            cancel_evidence=args.cancel_evidence,
+            evidence_paths=list(args.evidence_paths or ()),
+            depends_on=list(args.depends_on or ()),
+            criteria_ids=list(getattr(args, "criteria_ids", None) or ()),
+            requires_runtime=bool(args.requires_runtime),
+            runtime_verified=bool(args.runtime_verified),
+            l5_verified=bool(args.l5_verified),
+            turn_index=args.turn_index,
+            baseline_goal_path=args.baseline_goal,
+            subcommand=args.subcommand,
+        )
+        _record_gate_receipt(args.receipt_dir, gate="backlog-sync", target_path=args.goal_path, passed=bool(report.get("passed")))
+    elif args.subcommand == "check-backlog":
+        report = audit_check_backlog(
+            args.goal_path,
+            baseline_goal_path=args.baseline_goal,
+            task_graph_path=args.task_graph,
+            wave_path=args.wave,
+            require_complete=args.require_complete,
+            require_verification_lane=args.require_verification_lane,
+            require_runtime_verification=args.require_runtime_verification,
+            check_evidence_paths=args.check_evidence_paths,
+            cook_mode=args.cook_mode,
+            receipt_dir=args.receipt_dir,
+        )
+    elif args.subcommand == "l0-plan":
+        if args.task and args.plan_path is None:
+            tm = l0_and_tools_guard.match_local_skills_and_mcp(args.task, skills_dir=args.skills_dir, mcp_dir=args.mcp_dir)
+            report = {"command": "l0-plan", "passed": True, **tm, "errors": []}
+        elif args.plan_path is None or not args.plan_path.is_file():
+            report = {"command": "l0-plan", "passed": False, "errors": [f"[MISSING_PLAN_PATH] File not found: {args.plan_path}"]}
+        else:
+            pdata = json.loads(args.plan_path.read_text(encoding="utf-8-sig"))
+            mutated = False
+            if args.refs:
+                pdata["prior_art_refs"] = list(dict.fromkeys([*(pdata.get("prior_art_refs") or []), *args.refs]))
+                mutated = True
+            if args.query:
+                pdata["l0_queries"] = list(dict.fromkeys([*(pdata.get("l0_queries") or []), *args.query]))
+                mutated = True
+            if args.required:
+                pdata["research_benefit_pct"] = max(int(pdata.get("research_benefit_pct", 1) or 1), 1)
+                mutated = True
+            if args.no_research_rationale:
+                pdata["self_contained_local"] = True
+                pdata["no_research_rationale"] = str(args.no_research_rationale)
+                mutated = True
+            if mutated:
+                _atomic_write_text(args.plan_path, json.dumps(pdata, indent=2) + "\n")
+            l0r = l0_and_tools_guard.evaluate_l0_research_gate(pdata, repo_root=args.repo or args.plan_path.parent, skills_dir=args.skills_dir, mcp_dir=args.mcp_dir)
+            _record_gate_receipt(args.receipt_dir, gate="l0-plan", target_path=args.plan_path, passed=l0r["passed"])
+            report = {"command": "l0-plan", **l0r}
     else:
         parser.error(f"Unknown subcommand: {args.subcommand}")
         return 1

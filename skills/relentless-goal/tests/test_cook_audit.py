@@ -605,7 +605,7 @@ class CookAuditTestCase(unittest.TestCase):
             self.assertEqual(self.run_cli("stop-gate", str(p_plain), "--json")[0], 0)
             self.assertEqual(self.run_cli("stop-gate", str(p_plain), "--require-cook-mode", "--json")[0], 1)
 
-            for depth in (2, 3, 4, 5):
+            for depth in (2, 3, 4, 5, 65):
                 g = _valid_goal(status="complete")
                 g["cook_mode"] = {"active": True, "inherit_to_subagents": True, "max_recursion_depth": depth}
                 p = tdir / f"cm_ok_{depth}.json"
@@ -620,7 +620,6 @@ class CookAuditTestCase(unittest.TestCase):
                 {"active": True, "inherit_to_subagents": False},
                 {"active": True, "inherit_to_subagents": True, "max_recursion_depth": 0},
                 {"active": True, "inherit_to_subagents": True, "max_recursion_depth": 1},
-                {"active": True, "inherit_to_subagents": True, "max_recursion_depth": 6},
                 {"active": True, "inherit_to_subagents": True, "max_recursion_depth": True},
                 {"active": False, "inherit_to_subagents": True},
                 {"active": False, "inherit_to_subagents": True, "deactivated_by_user": True},
@@ -2863,7 +2862,7 @@ class CookAuditTestCase(unittest.TestCase):
         module = self._load_module()
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
-            for depth in (2, 3, 4, 5):
+            for depth in (2, 3, 4, 5, 65):
                 goal = _valid_goal(status="complete", include_deep_optimize=True)
                 goal["cook_mode"] = {
                     "active": True,
@@ -2898,7 +2897,7 @@ class CookAuditTestCase(unittest.TestCase):
                     0,
                 )
 
-            for bad_depth in (True, False, -1, 0, 1, 6, 3.0, "3", None):
+            for bad_depth in (True, False, -1, 0, 1, 3.0, "3", None):
                 errs: list[str] = []
                 module._validate_cook_mode(
                     {"active": True, "inherit_to_subagents": True, "max_recursion_depth": bad_depth},
@@ -2920,7 +2919,7 @@ class CookAuditTestCase(unittest.TestCase):
                     f"Expected stop-gate rejection for {bad_depth!r}",
                 )
 
-            for bad_cli_depth in ("1", "6"):
+            for bad_cli_depth in ("0", "1"):
                 rc_bi, _, _, _ = self.run_cli(
                     "init-goal",
                     str(tdir / f"bad_init_{bad_cli_depth}.json"),

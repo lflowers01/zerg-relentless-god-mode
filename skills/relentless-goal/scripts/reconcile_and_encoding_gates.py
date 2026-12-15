@@ -8,10 +8,18 @@ import json
 import math
 from pathlib import Path
 import re
+import shutil
 import struct
 import sys
+sys.dont_write_bytecode = True
 from typing import Any, Sequence
 import zlib
+
+shutil.rmtree(Path(__file__).resolve().parent / "__pycache__", ignore_errors=True)
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import backlog_guard  # noqa: E402
 
 TERMINAL_OPERATION_STATUSES = frozenset(
     {
@@ -100,12 +108,23 @@ def _normalize_thread_records(raw: Any) -> dict[str, dict[str, Any]]:
     return records
 
 
+def _has_backlog_fields(goal_data: dict[str, Any]) -> bool:
+    return any(
+        key in goal_data and goal_data[key] is not None
+        for key in ("request_ledger", "workstreams", "user_requirements", "ledger_history_ids")
+    )
+
+
 def audit_reconcile_ops(
     goal_path: str | Path,
     *,
     live_threads_json: Any = None,
     active_subagents_json: Any = None,
     fix_in_place: bool = False,
+    baseline_goal_path: Any = None,
+    task_graph_path: Any = None,
+    wave_path: Any = None,
+    require_complete: bool = False,
 ) -> dict[str, Any]:
     """Audit and optionally reconcile goal.json active_operations against live thread/subagent states."""
     errors: list[str] = []
@@ -245,6 +264,34 @@ def audit_reconcile_ops(
         goal_data["revision"] = (cur_rev + 1) if is_strict_int(cur_rev) else 2
         gpath.write_text(json.dumps(goal_data, indent=2) + "\n", encoding="utf-8")
         result["fixed_in_place"] = True
+
+    if (
+        _has_backlog_fields(goal_data)
+        or baseline_goal_path is not None
+        or task_graph_path is not None
+        or wave_path is not None
+    ):
+        cm_obj = goal_data.get("cook_mode")
+        cm_active = bool(isinstance(cm_obj, dict) and cm_obj.get("active") is True)
+        enforce_comp = bool(require_complete or goal_status == "complete")
+        try:
+            is_disk_file = gpath.is_file()
+        except OSError:
+            is_disk_file = False
+        bg_src: Path | str | dict[str, Any] = gpath if is_disk_file else goal_data
+        bg_res = backlog_guard.check_backlog(
+            bg_src,
+            baseline_goal_source=baseline_goal_path,
+            task_graph_source=task_graph_path,
+            wave_source=wave_path,
+            require_complete=enforce_comp,
+            cook_mode=cm_active,
+        )
+        result["backlog_checked"] = True
+        result["open_unblocked_ids"] = bg_res.get("open_unblocked_ids", [])
+        for bg_err in bg_res["errors"]:
+            if bg_err not in errors:
+                errors.append(bg_err)
 
     result["passed"] = len(errors) == 0
     return result
@@ -933,12 +980,12 @@ def validate_l5_and_builder_isolation(delegation_items: Any) -> dict[str, Any]:
                         f"[L5_ORPHAN_DEPTH2_SWARM] Depth-2 L5 review worker at index {idx} requires a Depth-1 L5 parent coordinator."
                     )
         else:
-            if fanout != 1 and not (3 <= fanout <= 5):
+            if fanout != 1 and fanout < 3:
                 errors.append(
                     f"[INVALID_L5_REVIEW_FANOUT] L5 review fanout={fanout} must be 1 (unified skeptic) "
-                    "or 3..5 disjoint read-only shards."
+                    "or >= 3 disjoint read-only shards."
                 )
-            if 3 <= fanout <= 5:
+            if fanout >= 3:
                 seen_shards: set[str] = set()
                 for idx, raw_item, inner, _, _ in review_items:
                     shard_key = str(
@@ -998,6 +1045,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_rec.add_argument("--live-threads", default=None)
     p_rec.add_argument("--active-subagents", default=None)
     p_rec.add_argument("--fix-in-place", action="store_true")
+    p_rec.add_argument("--baseline-goal", "--prev-goal", dest="baseline_goal", default=None)
+    p_rec.add_argument("--task-graph", default=None)
+    p_rec.add_argument("--wave", default=None)
+    p_rec.add_argument("--require-complete", action="store_true")
 
     p_enc = sub.add_parser("encoding-hygiene")
     p_enc.add_argument("target")
@@ -1020,6 +1071,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             live_threads_json=args.live_threads,
             active_subagents_json=args.active_subagents,
             fix_in_place=args.fix_in_place,
+            baseline_goal_path=args.baseline_goal,
+            task_graph_path=args.task_graph,
+            wave_path=args.wave,
+            require_complete=args.require_complete,
         )
     elif args.subcommand == "encoding-hygiene":
         res = audit_encoding_and_turn_hygiene(

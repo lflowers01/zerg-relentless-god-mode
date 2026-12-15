@@ -1,8 +1,8 @@
-# Durable State and Handoff (`goal.json`)
+# Durable state and handoff (`goal.json`, v3.10)
 
-Maintain one canonical checkpoint at `work/goals/<goal-slug>/goal.json` (or `<artifactDir>/scratch/goal.json` for zero-footprint runs), pairing it with `<goalDir>/.gate_receipts.json` and `task_graph_path` when running `zerg`. Update `goal.json` at real phase transitions (kickoff, Round-1 `checkpoint-deliverable`, wave harvest, final `L5` `stop-gate`).
+Keep one canonical checkpoint at `work/goals/<goal-slug>/goal.json` (or `<artifactDir>/scratch/goal.json` for zero-footprint runs), paired with `<goalDir>/.gate_receipts.json` and `task_graph_path`. Update `goal.json` at real phase transitions: kickoff (`init-goal`), `L0` grounding (`l0-plan`), `backlog-sync`, Round-1 `checkpoint-deliverable`, wave harvest, and final `L5` `stop-gate`.
 
-## Canonical v3.9 `goal.json` schema (validated by `scripts/cook_audit.py stop-gate`)
+## Canonical v3.10 `goal.json` schema (validated by `cook_audit.py stop-gate` and `check-backlog`)
 
 ```json
 {
@@ -28,12 +28,48 @@ Maintain one canonical checkpoint at `work/goals/<goal-slug>/goal.json` (or `<ar
     "adversarial_fuzz_and_mutation_suite"
   ],
   "constraints": [
-    "Measure output quality, never speed: evaluate strictly on RFC compliance, malformed-input safety, mutation-kill coverage, and zero unresolved defects",
-    "All Depth 1 and Depth 2 workers and skeptics run strictly on emulated_antigravity (carbon high or neon/hydrogen xhigh, never flash) with Full Zerg Cook Mode inheritance",
-    "Promote Round-1 deliverable atomically via checkpoint-deliverable and run two-sided L5 falsification until remaining_credible_improvements is empty",
+    "Measure output quality, never speed: score strictly on RFC compliance, malformed-input safety, mutation-kill coverage, and zero unresolved defects",
+    "Run non-Flash emulated_antigravity workers (carbon high or neon/hydrogen xhigh) across Depth 0..N with >= 3 worker floors and zero hard upper caps on agents, depth, nodes, K, or L5 shards",
+    "Calibrate stopping: slight overcook beats undercook, never super-overcook (stop at 0 defects and <1% marginal gain with zero bloat)",
     "Zero new external dependencies"
   ],
   "scope_revisions": [],
+  "user_directives": [
+    "Infer end-to-end user intent across Depth 0..N and verify every edge case empirically",
+    "Collect and inspect prior_art_refs via l0-plan whenever external references have >=1% chance of helping",
+    "Use locally installed skills and connected MCPs paired once at L0 with zero external fetching"
+  ],
+  "ledger_history_ids": ["REQ-001", "REQ-002"],
+  "request_ledger": [
+    {
+      "id": "REQ-001",
+      "priority": "P0",
+      "added_turn": 1,
+      "summary": "Implement RFC-compliant parser and CLI diagnostics",
+      "workstream_id": "ws-parser-core",
+      "status": "proven",
+      "depends_on": [],
+      "requires_runtime_verification": false,
+      "runtime_verified": false,
+      "verified_by_l5": true,
+      "open_defects": [],
+      "evidence": ["engine/parser.py", "tests/test_parser_rfc_parity.py"]
+    },
+    {
+      "id": "REQ-002",
+      "priority": "P1",
+      "added_turn": 2,
+      "summary": "Add 5,000-input adversarial fuzz suite and AST mutation check",
+      "workstream_id": "ws-parser-qa",
+      "status": "proven",
+      "depends_on": ["REQ-001"],
+      "requires_runtime_verification": false,
+      "runtime_verified": false,
+      "verified_by_l5": true,
+      "open_defects": [],
+      "evidence": ["benchmarks/results/cand_a_r2_quality.json"]
+    }
+  ],
   "criteria": [
     {
       "id": "C1",
@@ -96,7 +132,7 @@ Maintain one canonical checkpoint at `work/goals/<goal-slug>/goal.json` (or `<ar
           "question": "What specific flaw, unhandled edge case, weaker section, missing visual/runtime check, or architectural improvement can still make this output better?",
           "findings": [],
           "action": "Re-ran 5,000-input adversarial suite, verify-l5-probes two-sided oracle, orphan check, and blind neon xhigh L5 skeptic pass",
-          "verified_delta": "1.000 parity held across all boundary classes; zero credible improvements remain",
+          "verified_delta": "1.000 parity held across all boundary classes; 0 defects and <1% marginal gain remain",
           "score_before": 1.0,
           "score_after": 1.0
         }
@@ -112,15 +148,16 @@ Maintain one canonical checkpoint at `work/goals/<goal-slug>/goal.json` (or `<ar
 }
 ```
 
-## Sticky `cook_mode`, `.gate_receipts.json`, checkpoints & wave reaping
+## Cumulative `user_directives`, `request_ledger` (`P0..P2`), and `stop-gate` rules
 
-1. **Sticky latch & silent normal-case prose:** Persist `cook_mode: {"active": true, "sticky_until_explicit_disable": true, "inherit_to_subagents": true, "max_recursion_depth": 2, "deactivated_by_user": false}` (or opt-in `"max_recursion_depth": 3..5` for hierarchical sub-swarms with `W(child) subseteq W(parent)` and `isolation: "shared"` on `Depth >= 2`) across turns with zero startup banners (`cook_audit.py check-banner <reply_file>`). Flip `cook_mode.active: false` ONLY on explicit user disable (`"deactivated_by_user": true` + non-empty `"deactivation_evidence"`).
-2. **Atomic Round-1 checkpoint & SHA-256 receipts:** Promote the verified Round-1 staging output via `cook_audit.py checkpoint-deliverable <staging> --target <final>` before Round 2+ exhaustion passes so timeouts never leave a `0B` target. Deterministic CLI gates write SHA-256 execution records to `<goalDir>/.gate_receipts.json`; `close-goal` and `stop-gate` check live file digests and `size_bytes > 0` across `criteria[*].evidence` and `prior_art_refs`.
-3. **`Lane 0` fast-paths, `L0` grounding & T3 broadcasts:** Answer `"task_criticality": "non_critical"` Q&A/previews inline in `1-3` sentences and open urgent local UI surfaces within `<= 15s`. On critical zero-shot runs, record `prior_art_refs` on disk before `L1` and audit `project_dimensions_audited` under `whole_project` unless `user_bounded`. Broadcast shared-skill edits via `t3_thread_list(allProjects: true)` -> `t3_thread_send`.
-4. **Wave barrier & stop gate:** Reconcile child transcripts via `zerg_validate.py harvest-wave --require-killed` + `manage_subagents` (`kill_all`) so `active_operations == []`, and require exit `0` from `python scripts/cook_audit.py stop-gate <goal.json> --require-complete --require-cook-mode --require-exhaustion --require-monotonic-scores --json`.
+1. **Append-only `request_ledger` and `user_directives`:** Sync asks and rules via `backlog-sync <goal.json> --add <ID:Summary> --priority P0|P1|P2 --directive "<rule>"` (`init-goal` merges prior items unless `--allow-reset`). Unblock `P0` first while running all unblocked `P0..P2` items in parallel; reopen bugs via `--reopen` and require `--cancel-evidence`.
+2. **Sticky `cook_mode` and uncapped `Depth 0..N`:** Keep `cook_mode.active: true` latched in normal-case prose (`check-banner`) until explicit user disable. Default `max_recursion_depth` is `2` with uncapped opt-in `>= 3` across `Depth 0..N` (`isolation: "shared"` on `Depth >= 2`, `W(child) subseteq W(parent)`), and zero hard caps on agents, depth, nodes, `K`, or `L5` shards.
+3. **Mandatory `>=1%` `L0` gate and one-pass local tools:** Whenever web search, papers, prior art, or visual/code references have a `>=1%` chance of helping, run `l0-plan` and inspect `prior_art_refs` on disk before `L1`. Pair locally installed skills and connected MCPs once at `L0` with zero external fetching or per-turn deliberation overhead.
+4. **R1 checkpoint, `check-backlog`, and calibrated cutoff:** Promote Round 1 via `checkpoint-deliverable` and record SHA-256 `.gate_receipts.json` hashes. Reap children (`harvest-wave --require-killed`), pass `check-backlog --require-complete --cook-mode`, and stop at `0` defects and `<1%` marginal gain (`slight overcook > undercook, never super-overcook`) via `stop-gate`.
 
-## Allowed statuses & resume checklist
+## Allowed statuses and resume checklist
 
-- **Goal `status`:** `active`, `waiting` (`>=1` live handle in `active_operations`), `needs_input`, `paused` (user-instructed only), `complete`.
+- **Goal `status`:** `active`, `waiting` (`>= 1` live handle in `active_operations`), `needs_input`, `paused` (user-instructed only), `complete`.
+- **Ledger `status` (`--priority P0|P1|P2`):** `pending`, `in_progress`, `reopened`, `blocked`, `proven` (`evidence` + `verified_by_l5: true`), `cancelled` (`cancel_evidence`).
 - **Criterion `status`:** `proven` (on-disk `evidence` with `size_bytes > 0`), `in_progress`, `partial`, `unverified`, `contradicted`.
-- **On resume:** Match prompt to `goal.json` (preserving active `cook_mode`), verify `.checkpoint_r1.json` and `active_operations`, and continue from `next_action`.
+- **On resume:** Run `recite-state`, preserve active `cook_mode` and `user_directives`, inspect `.checkpoint_r1.json` and `active_operations`, and continue from `next_action`.

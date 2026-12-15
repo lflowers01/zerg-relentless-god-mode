@@ -1,44 +1,47 @@
-# ZERG Templates, Topologies, and Orchestration Recipes (v3.9)
+# ZERG templates, topologies, and orchestration recipes (v3.10)
 
-Copy-ready v3.9 schemas for `dag_swarm`, `tournament`, `synthesis_studio`, single-writer `scout_synth`, and `depth3` (`max_depth: 3`) task graphs (`5` valid graph JSON blocks total), T3 delegation waves, `<450`-token 3-zone `compile-brief` capsules (`<SUBAGENT-STOP>`), 28-skill `pstack` + `formal-verify` mappings, and low-disk shared fallback.
+Copy-ready v3.10 schemas (`5` valid task-graph JSON blocks) for `dag_swarm`, `tournament`, `synthesis_studio`, `scout_synth`, and recursive `Depth 0..N` sub-swarms. Every run enforces mandatory `>=1%` `L0` web/prior-art/reference scouting (`l0-plan` + `prior_art_refs` inspected before `L1`), one-pass local-only skill and MCP pairing, cumulative `user_directives` + `request_ledger` (`P0..P2`), uncapped scaling across agents/depth/nodes/`K`/`L5` shards, and calibrated stopping (`slight overcook > undercook, never super-overcook`: `0` defects and `<1%` marginal gain).
 
-## 1. Deterministic validation CLI (`scripts/zerg_validate.py` & `cook_audit.py`)
+## 1. Deterministic validation CLI (`scripts/zerg_validate.py` and `cook_audit.py`)
 
-See [cli-quick-reference.md](cli-quick-reference.md) for the complete v3.9 flag and subcommand matrix:
+See [cli-quick-reference.md](cli-quick-reference.md) for the complete v3.10 flag and subcommand matrix:
 
 ```bash
-python ~/.agents/skills/zerg/scripts/zerg_validate.py route-plan .gsd/specs/<feature>/route.json --repo . --cook-mode --json
+python ~/.agents/skills/zerg/scripts/zerg_validate.py l0-plan .gsd/specs/<feature>/l0.json --repo . --json
+python ~/.agents/skills/zerg/scripts/zerg_validate.py backlog-sync work/goals/<slug>/goal.json --add REQ-001:"Ship core" --priority P0 --directive "Keep zero deps" --json
+python ~/.agents/skills/zerg/scripts/zerg_validate.py route-plan .gsd/specs/<feature>/route.json --repo . --cook-mode --backlog work/goals/<slug>/goal.json --json
 python ~/.agents/skills/zerg/scripts/zerg_validate.py graph .gsd/specs/<feature>/task-graph.json --cook-mode --min-fanout 3 --strict --json
-python ~/.agents/skills/zerg/scripts/zerg_validate.py compile-brief --role implementation --spec .gsd/specs/<feature>/task-002.json -o scratch/brief_002.md
+python ~/.agents/skills/zerg/scripts/zerg_validate.py compile-brief --role implementation --spec .gsd/specs/<feature>/task-002.json --peers peer-a --collab-dir scratch/collab -o scratch/brief_002.md
 python ~/.agents/skills/zerg/scripts/zerg_validate.py stub-contract --task-graph .gsd/specs/<feature>/task-graph.json --contract-manifest .gsd/specs/<feature>/contracts.json --phase pre-l2 --lock-manifest --json
-python ~/.agents/skills/zerg/scripts/zerg_validate.py delegation .gsd/specs/<feature>/wave1-payloads.json --cook-mode --min-fanout 3 --max-depth 3 --json
+python ~/.agents/skills/zerg/scripts/zerg_validate.py delegation .gsd/specs/<feature>/wave1-payloads.json --cook-mode --min-fanout 3 --json
 python ~/.agents/skills/zerg/scripts/zerg_validate.py score-tournament scratch/candidates.json --run-tests --json
 python ~/.agents/skills/zerg/scripts/zerg_validate.py harvest-wave .gsd/specs/<feature>/wave1-handles.json --brain-root <brainDir> --require-killed --json
 python ~/.agents/skills/zerg/scripts/zerg_validate.py orphans --root . --src src --entry src/cli/main.py --asset-dirs assets --require-pbr --json
-python ~/.agents/skills/zerg/scripts/zerg_validate.py skill-lint ~/.agents/skills --skill zerg --skill relentless-goal --strict-ecosystem --json
 python ~/.agents/skills/relentless-goal/scripts/cook_audit.py host-preflight . --min-disk-gb 12.0 --json
 python ~/.agents/skills/relentless-goal/scripts/cook_audit.py tournament-fuse scratch/cand_a --inspirations scratch/cand_b scratch/cand_c --test-cmd "pytest -q" --ablate-hunks --json
 python ~/.agents/skills/relentless-goal/scripts/cook_audit.py checkpoint-deliverable scratch/staging_out.md --target deliverables/solution.md --json
-python ~/.agents/skills/relentless-goal/scripts/cook_audit.py verify-deliverable deliverables/solution.md --seed-dir seed/ --test-cmd "pytest -q" --json
+python ~/.agents/skills/relentless-goal/scripts/cook_audit.py check-backlog work/goals/<slug>/goal.json --require-complete --cook-mode --json
 python ~/.agents/skills/relentless-goal/scripts/cook_audit.py stop-gate work/goals/<slug>/goal.json --require-complete --require-cook-mode --require-exhaustion --require-monotonic-scores --json
 ```
 
 ## 2. Topology A: `dag_swarm` task graph schema
 
-Use when `rho_ast < 0.35` and `b_edge >= 1` (`3-8+` disjoint builders, `<= 3` files per writer). Place shared barrel files (`__init__.py`, `index.ts`) in `L3+` above leaf builders.
+Use when `rho_ast < 0.35` and `b_edge >= 1` (`>= 3` disjoint builders, uncapped `N_workstreams * slices` max-swarm scaling, `<= 3` files per writer, and `1` or `>= 3` parallel `L5`/QA verification shards). Place shared barrel files (`__init__.py`, `index.ts`) in `L3+` above leaf builders.
 
 ```json
 {
   "feature": "codec-pkg",
-  "version": "3.9",
+  "version": "3.10",
   "topology": "dag_swarm",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
   "inherit_cook_mode": true,
-  "max_parallelization": 6,
+  "open_workstreams": ["ws-codec", "ws-qa"],
+  "max_parallelization": 12,
   "tasks": [
     {
       "id": "TASK-001",
+      "workstream_id": "ws-codec",
       "title": "Define telemetry event schemas and contract tests",
       "phase": "foundation",
       "level": 1,
@@ -103,15 +106,44 @@ Use when `rho_ast < 0.35` and `b_edge >= 1` (`3-8+` disjoint builders, `<= 3` fi
       "integration_test": null
     },
     {
-      "id": "TASK-999",
-      "title": "Run L5 orphan check and blind deliverable-only falsifier",
+      "id": "TASK-999A",
+      "workstream_id": "ws-qa",
+      "title": "L5 QA shard A: orphan reachability check",
+      "phase": "quality-wiring",
+      "level": 5,
+      "depth": 1,
+      "dependencies": ["TASK-005"],
+      "files": {"create": [], "modify": [], "read": ["src/**/*.py"]},
+      "context": "Verify zero orphan modules in src/ via zerg_validate.py orphans.",
+      "verification": {"command": "python ~/.agents/skills/zerg/scripts/zerg_validate.py orphans --root . --src src --entry src/cli/codec_cmd.py", "timeout_seconds": 120},
+      "consumers": [],
+      "integration_test": null
+    },
+    {
+      "id": "TASK-999B",
+      "workstream_id": "ws-qa",
+      "title": "L5 QA shard B: full unit and integration suite",
+      "phase": "quality-wiring",
+      "level": 5,
+      "depth": 1,
+      "dependencies": ["TASK-005"],
+      "files": {"create": [], "modify": [], "read": ["tests/**/*.py"]},
+      "context": "Run full pytest suite across codec and CLI modules.",
+      "verification": {"command": "pytest -q", "timeout_seconds": 180},
+      "consumers": [],
+      "integration_test": null
+    },
+    {
+      "id": "TASK-999C",
+      "workstream_id": "ws-qa",
+      "title": "L5 QA shard C: blind deliverable-only falsifier",
       "phase": "quality-wiring",
       "level": 5,
       "depth": 1,
       "dependencies": ["TASK-005"],
       "files": {"create": [], "modify": [], "read": ["src/**/*.py", "tests/**/*.py"]},
-      "context": "Verify zero orphan modules in src/, run pytest, and dispatch blind Depth 1 emulated_antigravity L5 skeptic.",
-      "verification": {"command": "python ~/.agents/skills/zerg/scripts/zerg_validate.py orphans --root . --src src --entry src/cli/codec_cmd.py && pytest -q", "timeout_seconds": 180},
+      "context": "Dispatch blind Depth 1 emulated_antigravity L5 skeptic with >=3 probes.",
+      "verification": {"command": "pytest -q tests/test_codec_integration.py", "timeout_seconds": 180},
       "consumers": [],
       "integration_test": null
     }
@@ -120,25 +152,26 @@ Use when `rho_ast < 0.35` and `b_edge >= 1` (`3-8+` disjoint builders, `<= 3` fi
     "1": {"name": "foundation", "tasks": ["TASK-001"], "parallel": true, "depends_on_levels": []},
     "2": {"name": "core", "tasks": ["TASK-002", "TASK-003", "TASK-004"], "parallel": true, "depends_on_levels": [1]},
     "3": {"name": "integration", "tasks": ["TASK-005"], "parallel": false, "depends_on_levels": [2]},
-    "5": {"name": "quality-wiring", "tasks": ["TASK-999"], "parallel": false, "depends_on_levels": [3]}
+    "5": {"name": "quality-wiring", "tasks": ["TASK-999A", "TASK-999B", "TASK-999C"], "parallel": true, "depends_on_levels": [3]}
   }
 }
 ```
 
-## 3. Topology B: `tournament` task graph schema (`1-3` coupled files / hard proof)
+## 3. Topology B: `tournament` task graph schema (coupled bottleneck or proof)
 
-Use when `immutable_harness_files` is locked on a `1-3` file kernel, state machine, proof, or UI screen (`rho_ast >= 0.35` preserved by `route-plan`). `L2` runs `K = 3..5` isolated `worktree` candidates across `>= 2` models, `L3` runs `score-tournament` + `tournament-fuse`, and `L5` falsifies.
+Use after `L0` reference collection (`l0-plan` + `prior_art_refs`) when `immutable_harness_files` is locked on a coupled kernel, state machine, proof, or UI screen. `L2` runs `K >= 3` isolated `worktree` candidates (uncapped `K`, `>= 2` non-Flash models), `L3` runs `score-tournament` + `tournament-fuse`, and `L5` runs `1` or `>= 3` parallel QA shards.
 
 ```json
 {
   "feature": "parser-100x",
-  "version": "3.9",
+  "version": "3.10",
   "topology": "tournament",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
   "inherit_cook_mode": true,
   "immutable_harness_files": ["tests/test_parser_ast_parity.py", "benchmarks/bench_parser_e2e.py"],
-  "max_parallelization": 5,
+  "open_workstreams": ["ws-parser"],
+  "max_parallelization": 9,
   "tasks": [
     {
       "id": "TASK-101",
@@ -230,17 +263,18 @@ Use when `immutable_harness_files` is locked on a `1-3` file kernel, state machi
 
 ## 4. Topology C: `synthesis_studio` task graph schema (non-coding prompts)
 
-Use for architecture memos, research syntheses, formal proofs, or specs (zero forced `git init`). Spawn `K = 3..5` parallel lens proposers across `>= 2` models, shuffle anonymized drafts via `blind-drafts`, render tables via `render-table`, and run two-sided `L5` checks.
+Use for memos, research syntheses, formal proofs, or specs (zero forced `git init`) after inspecting `L0` `prior_art_refs` (`l0-plan` on any `>=1%`-chance external reference). Spawn `K >= 3` parallel proposers across `>= 2` non-Flash models (uncapped `K`), shuffle drafts via `blind-drafts`, render tables via `render-table`, and stop at `0` defects and `<1%` marginal gain.
 
 ```json
 {
   "feature": "regional-cache-architecture-memo",
-  "version": "3.9",
+  "version": "3.10",
   "topology": "synthesis_studio",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
   "inherit_cook_mode": true,
-  "max_parallelization": 6,
+  "open_workstreams": ["ws-memo"],
+  "max_parallelization": 9,
   "tasks": [
     {
       "id": "TASK-101",
@@ -332,17 +366,18 @@ Use for architecture memos, research syntheses, formal proofs, or specs (zero fo
 
 ## 5. Topology D: `scout_synth` task graph schema (single-writer coupled `2-10` file pipeline)
 
-Use when `2-10` files share coupled schemas, fixtures, rollups, UI, and summary metrics (`rho_ast >= 0.35`, convergent mechanism). Fan out `3-5` pure read-only scouts validated via `scout-brief`, feeding `1` cohesive writer (`<= 10` files) and `1` blind `L5` falsifier.
+Use when `2-10` files share coupled schemas, fixtures, rollups, UI, and summary metrics (`rho_ast >= 0.35`, convergent mechanism). Fan out `>= 3` pure read-only scouts validated via `scout-brief`, feeding `1` cohesive writer (`<= 10` files) and `1` or `>= 3` parallel `L5`/QA verification shards.
 
 ```json
 {
   "feature": "telemetry-pipeline-cohesive",
-  "version": "3.9",
+  "version": "3.10",
   "topology": "scout_synth",
   "provider_lock": "emulated_antigravity",
   "max_depth": 1,
   "inherit_cook_mode": true,
-  "max_parallelization": 5,
+  "open_workstreams": ["ws-telemetry"],
+  "max_parallelization": 9,
   "tasks": [
     {
       "id": "SCOUT-A",
@@ -422,19 +457,20 @@ Use when `2-10` files share coupled schemas, fixtures, rollups, UI, and summary 
 }
 ```
 
-## 6. Topology E: `depth3` recursive sub-swarm task graph schema (`max_depth: 3`)
+## 6. Topology E: recursive `Depth 0..N` sub-swarm task graph schema (`max_depth >= 3` example)
 
-Use when opt-in `max_depth: 3..5` (`swarms inside the swarms`) is requested or when a subsystem splits into a `Depth 1` sub-coordinator, `Depth 2` module leads (`isolation: "shared"`), and `Depth 3` leaf workers (`isolation: "shared"`, `W(child) subseteq W(parent)` at every hop, disjoint sibling writes per `sublevel`, and `Depth 1` `L5` verification).
+Use for uncapped `Depth 0..N` sub-swarms (`swarms inside the swarms`, zero hard depth or tree-node caps) when a subsystem splits into sub-coordinators, module leads (`isolation: "shared"`), and leaf workers (`isolation: "shared"`, `W(child) subseteq W(parent)` at every hop, disjoint sibling writes per `sublevel`, and parallel `L5` verification).
 
 ```json
 {
   "feature": "hierarchical-storage-engine",
-  "version": "3.9",
+  "version": "3.10",
   "topology": "dag_swarm",
   "provider_lock": "emulated_antigravity",
   "max_depth": 3,
   "inherit_cook_mode": true,
-  "max_parallelization": 6,
+  "open_workstreams": ["ws-wal", "ws-buffer", "ws-checkpoint"],
+  "max_parallelization": 12,
   "tasks": [
     {
       "id": "TASK-001",
@@ -596,15 +632,15 @@ Use when opt-in `max_depth: 3..5` (`swarms inside the swarms`) is requested or w
 }
 ```
 
-## 7. `compile-brief` 3-Zone Reference, 28-Skill `pstack` Adapter & Low-Disk Staging
+## 7. `compile-brief` 3-zone reference, one-pass local tool pairing, and low-disk staging
 
-Generate `<450`-token worker briefs via `zerg_validate.py compile-brief --role <role> --spec <task.json> -o <brief.md>`:
+Compile `<450`-token briefs via `zerg_validate.py compile-brief --role <role> --spec <task.json> [--peers <id>...] [--collab-dir <dir>] -o <brief.md>`. Pair locally installed skills (`~/.agents/skills/`) and connected MCPs once at `L0` (`l0-plan`, zero external fetching or per-turn deliberation, preserving `# ponytail:` and `Source read at <sha>` markers), and fall back to `isolation: "shared"` when `free_disk_gb < 12.0`:
 
 | Zone | Budget | Required Contents |
 | --- | --- | --- |
-| **Zone 1: Inheritance & `<SUBAGENT-STOP>`** | `<= 95` tokens | `Workflow mode: thorough verification (active)` + `read_file` on exact `zerg/SKILL.md` and `relentless-goal/SKILL.md` paths (`<SUBAGENT-STOP>`). |
+| **Zone 1: Inheritance & `<SUBAGENT-STOP>`** | `<= 95` tokens | `Workflow mode: thorough verification (active)`, `user_directives`, and exact `zerg/SKILL.md` + `relentless-goal/SKILL.md` paths (`<SUBAGENT-STOP>`). |
 | **Zone 2: Write Fence & Verify Gate** | `<= 160` tokens | `files.create` / `files.modify` / `files.read` lists, `immutable_harness_files` lock, `"Path"` before `"Content"`, `<= 12 KB` chunks (`<= 18 KB`/turn), and `{VERIFY_CMD}`. |
-| **Zone 3: Role Contract & Handoff** | `<= 195` tokens | Role task, `<child-cid>/scratch/...` output path for native `TypeName: "self"`, verification before `send_message`, and `<1,200`-char summary rule. |
+| **Zone 3: Ownership & Handoff** | `<= 195` tokens | `Depth 0..N` ownership (`slight overcook > undercook, never super-overcook`), one-pass local skill/MCP refs, `<child-cid>/scratch/...` for `TypeName: "self"`, and `<1,200`-char summary. |
 
 ```json
 {

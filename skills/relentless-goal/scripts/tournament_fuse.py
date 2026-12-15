@@ -5,7 +5,7 @@ Pure Python 3.10+ stdlib implementation designed for `cook_audit.py`:
   - `diff_discriminate`: executes deterministic edge-input fuzzing across `>= 2` candidate
     workspaces inside isolated `python -I -B` subprocesses to surface witness inputs where
     candidate return values or exception types diverge.
-  - `tournament_fuse`: diffs `primary` against `1..3` `inspirations` at the AST function
+  - `tournament_fuse`: diffs `primary` against `>= 1` `inspirations` at the AST function
     and class-method level, emits minimal surgical `SEARCH/REPLACE` hunk manifests for
     orthogonal symbols, and runs Delta Residue Attribution (`--ablate-hunks`): reverts
     each grafted hunk in a clean-room temp copy, executes `--test-cmd`, and rejects any
@@ -27,6 +27,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+sys.dont_write_bytecode = True
 import tempfile
 from pathlib import Path
 from typing import Any, Sequence
@@ -1150,9 +1151,9 @@ def tournament_fuse(
     if (
         not isinstance(inspiration_dirs, Sequence)
         or isinstance(inspiration_dirs, (str, bytes))
-        or not (1 <= len(inspiration_dirs) <= 3)
+        or len(inspiration_dirs) < 1
     ):
-        add_error("INVALID_INSPIRATION_COUNT", "tournament_fuse requires 1..3 inspiration candidate directories.")
+        add_error("INVALID_INSPIRATION_COUNT", "tournament_fuse requires >= 1 inspiration candidate directories.")
         return {
             "ok": False,
             "valid": False,
@@ -1517,7 +1518,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_fuse = sub.add_parser("tournament-fuse", help="AST hunk crossover with clean-room DRA ablation.")
     p_fuse.add_argument("--primary", required=True, type=Path, help="Primary candidate directory.")
-    p_fuse.add_argument("--inspirations", nargs="+", required=True, type=Path, help="1..3 inspiration directories.")
+    p_fuse.add_argument("--inspirations", nargs="+", required=True, type=Path, help="1+ inspiration directories.")
     p_fuse.add_argument("--fused-target", required=True, help="Relative target Python file path.")
     p_fuse.add_argument("--test-cmd", default=None, help="Test command for clean-room DRA ablation.")
     p_fuse.add_argument("--ablate-hunks", action="store_true", help="Enable clean-room DRA toggle ablation.")

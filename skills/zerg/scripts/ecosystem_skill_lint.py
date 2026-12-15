@@ -176,7 +176,9 @@ def _discover_skill_dirs(
             continue
 
         if p.is_dir():
-            children = sorted(p.iterdir(), key=lambda c: c.name)
+            skills_sub = p / "skills"
+            scan_dir = skills_sub if (skills_sub.is_dir() and not skills_sub.is_symlink() and not (skills_sub / "SKILL.md").exists()) else p
+            children = sorted(scan_dir.iterdir(), key=lambda c: c.name)
             found_sub = False
             for child in children:
                 if child.name.startswith(".") and child.name not in FORBIDDEN_PSTACK_NAMES:

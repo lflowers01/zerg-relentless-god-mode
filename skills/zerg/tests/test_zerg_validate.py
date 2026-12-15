@@ -2422,11 +2422,13 @@ class TestV32Hardening(unittest.TestCase):
 
         tourney_k9 = self._make_synthesis_studio_graph(proposer_count=9)
         res_k9 = zerg_validate.analyze_route_plan(tourney_k9, force_cook_mode=True)
-        self.assertFalse(res_k9["ok"])
+        self.assertTrue(res_k9["ok"], res_k9["errors"])
         self.assertTrue(
-            any("EXCESSIVE_TOURNAMENT_WIDTH" in e for e in res_k9["errors"]),
-            res_k9["errors"],
+            any("EXCESSIVE_TOURNAMENT_WIDTH" in w for w in res_k9["warnings"]),
+            res_k9["warnings"],
         )
+        res_k9_strict = zerg_validate.analyze_route_plan(tourney_k9, force_cook_mode=True, strict_k_cap=True)
+        self.assertFalse(res_k9_strict["ok"])
 
     def test_60_better_safe_than_suboptimal_rejects_timid_solo_on_uncertain_or_disjoint_work(self) -> None:
         uncertain_solo = {

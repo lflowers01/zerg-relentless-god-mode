@@ -275,8 +275,8 @@ def validate_recursive_swarm_hierarchy(
     spec: Any,
     *,
     default_max_depth: int = 2,
-    hard_cap_depth: int = 5,
-    max_tree_nodes: int = 64,
+    hard_cap_depth: Optional[int] = None,
+    max_tree_nodes: Optional[int] = None,
 ) -> ValidationResult:
     """Validate a recursive swarm hierarchy across depths 1..5.
 
@@ -293,26 +293,40 @@ def validate_recursive_swarm_hierarchy(
     errors: List[str] = []
 
     # 1. Validate integer parameters (guarding against bool-as-int)
-    if not _is_strict_int(hard_cap_depth) or hard_cap_depth < 1:
+    if hard_cap_depth is None or (_is_strict_int(hard_cap_depth) and hard_cap_depth == 0):
+        effective_hard_cap: Optional[int] = None
+    elif not _is_strict_int(hard_cap_depth) or hard_cap_depth < 0:
         errors.append(
-            f"[MAX_DEPTH_EXCEEDED] Invalid hard_cap_depth={hard_cap_depth!r}; must be an integer >= 1."
+            f"[MAX_DEPTH_EXCEEDED] Invalid hard_cap_depth={hard_cap_depth!r}; must be None, 0 (uncapped), or an integer >= 1."
         )
-        effective_hard_cap = 5
+        effective_hard_cap = None
     else:
         effective_hard_cap = hard_cap_depth
 
-    if not _is_strict_int(default_max_depth) or default_max_depth < 1 or default_max_depth > effective_hard_cap:
+    if isinstance(spec, dict) and "hard_cap_depth" in spec and spec["hard_cap_depth"] is not None:
+        spec_hc = spec["hard_cap_depth"]
+        if _is_strict_int(spec_hc) and spec_hc == 0:
+            effective_hard_cap = None
+        elif not _is_strict_int(spec_hc) or spec_hc < 0:
+            errors.append(
+                f"[MAX_DEPTH_EXCEEDED] Invalid spec hard_cap_depth={spec_hc!r}; must be 0 (uncapped) or an integer >= 1."
+            )
+        else:
+            effective_hard_cap = spec_hc
+
+    if not _is_strict_int(default_max_depth) or default_max_depth < 1 or (effective_hard_cap is not None and default_max_depth > effective_hard_cap):
         errors.append(
-            f"[MAX_DEPTH_EXCEEDED] Invalid default_max_depth={default_max_depth!r}; "
-            f"must be an int in 1..{effective_hard_cap}."
+            f"[MAX_DEPTH_EXCEEDED] Invalid default_max_depth={default_max_depth!r}."
         )
-        effective_max_depth = min(max(2, 1), effective_hard_cap)
+        effective_max_depth: Optional[int] = effective_hard_cap or 2
     else:
         effective_max_depth = default_max_depth
 
-    if not _is_strict_int(max_tree_nodes) or max_tree_nodes < 1:
+    if max_tree_nodes is None or (_is_strict_int(max_tree_nodes) and max_tree_nodes == 0):
+        effective_node_cap = 0
+    elif not _is_strict_int(max_tree_nodes) or max_tree_nodes < 0:
         errors.append(
-            f"[SWARM_TREE_NODE_CAP_EXCEEDED] Invalid max_tree_nodes={max_tree_nodes!r}; must be an int >= 1."
+            f"[SWARM_TREE_NODE_CAP_EXCEEDED] Invalid max_tree_nodes={max_tree_nodes!r}; must be None, 0 (uncapped), or an int >= 1."
         )
         effective_node_cap = 0
     else:
@@ -320,20 +334,24 @@ def validate_recursive_swarm_hierarchy(
 
     if isinstance(spec, dict) and "max_depth" in spec and spec["max_depth"] is not None:
         spec_md = spec["max_depth"]
-        if not _is_strict_int(spec_md) or spec_md < 1 or spec_md > effective_hard_cap:
+        if _is_strict_int(spec_md) and spec_md == 0:
+            effective_max_depth = effective_hard_cap
+        elif not _is_strict_int(spec_md) or spec_md < 0 or (effective_hard_cap is not None and spec_md > effective_hard_cap):
             errors.append(
-                f"[MAX_DEPTH_EXCEEDED] spec max_depth={spec_md!r} is outside allowed range 1..{effective_hard_cap}."
+                f"[MAX_DEPTH_EXCEEDED] spec max_depth={spec_md!r} is invalid (hard_cap={effective_hard_cap})."
             )
-            if _is_strict_int(spec_md) and spec_md >= 1:
+            if _is_strict_int(spec_md) and spec_md >= 1 and effective_hard_cap is not None:
                 effective_max_depth = min(spec_md, effective_hard_cap)
         else:
             effective_max_depth = spec_md
 
     if isinstance(spec, dict) and "max_tree_nodes" in spec and spec["max_tree_nodes"] is not None:
         spec_cap = spec["max_tree_nodes"]
-        if not _is_strict_int(spec_cap) or spec_cap < 1:
+        if _is_strict_int(spec_cap) and spec_cap == 0:
+            pass
+        elif not _is_strict_int(spec_cap) or spec_cap < 0:
             errors.append(
-                f"[SWARM_TREE_NODE_CAP_EXCEEDED] spec max_tree_nodes={spec_cap!r} must be an int >= 1."
+                f"[SWARM_TREE_NODE_CAP_EXCEEDED] spec max_tree_nodes={spec_cap!r} must be 0 (uncapped) or an int >= 1."
             )
         else:
             effective_node_cap = min(effective_node_cap, spec_cap) if effective_node_cap > 0 else spec_cap
@@ -463,7 +481,7 @@ def validate_recursive_swarm_hierarchy(
                     )
 
         eff_depth = computed_depths.get(nid, exp_depth if _is_strict_int(exp_depth) else 1)
-        if eff_depth > effective_max_depth or eff_depth > effective_hard_cap:
+        if (effective_max_depth is not None and eff_depth > effective_max_depth) or (effective_hard_cap is not None and eff_depth > effective_hard_cap):
             errors.append(
                 f"[MAX_DEPTH_EXCEEDED] Node '{nid}' at depth {eff_depth} exceeds "
                 f"effective max_depth={effective_max_depth} (hard_cap={effective_hard_cap})."

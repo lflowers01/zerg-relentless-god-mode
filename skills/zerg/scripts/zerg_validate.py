@@ -44,6 +44,8 @@ import ecosystem_skill_lint
 import polyglot_and_orphans
 import reconcile_and_encoding_gates
 import recursive_swarm
+import backlog_guard
+import l0_and_tools_guard
 import settle_guard
 import stub_contract
 import worktree_and_mcp_guard
@@ -1987,6 +1989,17 @@ def validate_graph_data(
                 required_fanout=valid_min_fanout,
             )
 
+    raw_open_ws = graph.get("open_workstreams")
+    if isinstance(raw_open_ws, list):
+        open_ws_ids = [str(w).strip() for w in raw_open_ws if isinstance(w, str) and str(w).strip()]
+        if len(open_ws_ids) >= 2:
+            covered_ws: set[str] = set()
+            for t_ws in tasks_by_id.values():
+                covered_ws.update(backlog_guard._extract_workstream_refs(t_ws))
+            missing_ws = [w for w in open_ws_ids if w not in covered_ws]
+            if missing_ws:
+                add_error("WORKSTREAM_PIVOT_STARVATION", f"Task graph covers {sorted(covered_ws)} and starves open workstreams {missing_ws}.", missing_workstreams=missing_ws)
+
     graph_coupled_flag = bool(
         graph.get("coupled_pipeline") is True or graph.get("tightly_coupled") is True
     )
@@ -2284,6 +2297,7 @@ def validate_delegation_data(
     max_depth: int | None = None,
     free_disk_gb: float | None = None,
     min_disk_gb: float = 12.0,
+    allow_frontier_models: bool = False,
 ) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -2312,11 +2326,12 @@ def validate_delegation_data(
     wrapper_topology = ""
     wrapper_isolated_candidates = False
     wrapper_max_depth = 2
+    wrapper_allow_frontier = bool(allow_frontier_models)
     if max_depth is not None:
-        if not is_strict_int(max_depth) or max_depth < 1 or max_depth > 5:
+        if not is_strict_int(max_depth) or max_depth < 1:
             add_error(
                 "INVALID_MAX_DEPTH",
-                f"'max_depth' must be an integer in 1..5 (got {max_depth!r}).",
+                f"'max_depth' must be an integer >= 1 (got {max_depth!r}).",
             )
         else:
             wrapper_max_depth = max_depth
@@ -2377,12 +2392,17 @@ def validate_delegation_data(
                     )
                 elif data["recursive_swarm"] is True and max_depth is None and data.get("max_depth") is None:
                     wrapper_max_depth = 3
+            wrapper_allow_frontier = wrapper_allow_frontier or bool(
+                data.get("allow_frontier_models") is True
+                or data.get("user_provider_override") is True
+                or data.get("explicit_user_override") is True
+            )
             if "max_depth" in data and data["max_depth"] is not None and max_depth is None:
                 raw_w_md = data["max_depth"]
-                if not is_strict_int(raw_w_md) or raw_w_md < 1 or raw_w_md > 5:
+                if not is_strict_int(raw_w_md) or raw_w_md < 1:
                     add_error(
                         "INVALID_MAX_DEPTH",
-                        f"Wrapper 'max_depth' must be an integer in 1..5 (got {raw_w_md!r}).",
+                        f"Wrapper 'max_depth' must be an integer >= 1 (got {raw_w_md!r}).",
                     )
                 else:
                     wrapper_max_depth = raw_w_md
@@ -2555,22 +2575,35 @@ def validate_delegation_data(
             )
             continue
         else:
+            item_allow_frontier = bool(
+                wrapper_allow_frontier
+                or item.get("allow_frontier_models") is True
+                or raw_item.get("allow_frontier_models") is True
+                or metadata_early.get("allow_frontier_models") is True
+                or item.get("user_provider_override") is True
+                or raw_item.get("user_provider_override") is True
+                or metadata_early.get("user_provider_override") is True
+                or item.get("explicit_user_override") is True
+                or raw_item.get("explicit_user_override") is True
+                or metadata_early.get("explicit_user_override") is True
+            )
             provider = target.get("providerInstanceId")
             if provider != "emulated_antigravity":
-                if provider in FORBIDDEN_PROVIDERS:
-                    add_error(
-                        "FORBIDDEN_METERED_PROVIDER",
-                        f"{label}: target.providerInstanceId={provider!r} is forbidden; must equal 'emulated_antigravity'.",
-                        index=idx,
-                        provider=provider,
-                    )
-                else:
-                    add_error(
-                        "INVALID_PROVIDER_LOCK",
-                        f"{label}: target.providerInstanceId must equal 'emulated_antigravity' (got {provider!r}).",
-                        index=idx,
-                        provider=provider,
-                    )
+                if not item_allow_frontier or not isinstance(provider, str) or not provider.strip():
+                    if provider in FORBIDDEN_PROVIDERS:
+                        add_error(
+                            "FORBIDDEN_METERED_PROVIDER",
+                            f"{label}: target.providerInstanceId={provider!r} is forbidden unless allow_frontier_models=true or explicit user override is set.",
+                            index=idx,
+                            provider=provider,
+                        )
+                    else:
+                        add_error(
+                            "INVALID_PROVIDER_LOCK",
+                            f"{label}: target.providerInstanceId must equal 'emulated_antigravity' (got {provider!r}).",
+                            index=idx,
+                            provider=provider,
+                        )
 
             model = target.get("model")
             if not isinstance(model, str) or not model.strip():
@@ -2582,7 +2615,15 @@ def validate_delegation_data(
                 model_str = ""
             else:
                 model_str = model.strip()
-                if provider == "emulated_antigravity" and model_str not in ALLOWED_EMULATED_MODELS:
+                low_model = model_str.lower()
+                if low_model in {"gemini-auto", "gemini-4-argon"}:
+                    add_error(
+                        "INVALID_EMULATED_MODEL" if provider == "emulated_antigravity" else "FORBIDDEN_AUTO_MODEL",
+                        f"{label}: target.model={model_str!r} is hard-banned across all providers.",
+                        index=idx,
+                        model=model_str,
+                    )
+                elif provider == "emulated_antigravity" and model_str not in ALLOWED_EMULATED_MODELS:
                     add_error(
                         "INVALID_EMULATED_MODEL",
                         f"{label}: target.model={model_str!r} is not a valid emulated_antigravity model {sorted(ALLOWED_EMULATED_MODELS)}.",
@@ -2591,32 +2632,44 @@ def validate_delegation_data(
                     )
 
             options = target.get("options")
-            if not isinstance(options, dict) or "thought_level" not in options:
-                add_error(
-                    "MISSING_THOUGHT_LEVEL",
-                    f"{label}: target.options.thought_level must be explicitly set (omitting defaults emulated_antigravity to 'low').",
-                    index=idx,
-                )
-                thought_level = ""
-            else:
-                raw_tl = options.get("thought_level")
-                if not isinstance(raw_tl, str) or raw_tl not in ALLOWED_THOUGHT_LEVELS:
+            if provider == "emulated_antigravity" or not item_allow_frontier:
+                if not isinstance(options, dict) or "thought_level" not in options:
                     add_error(
-                        "INVALID_THOUGHT_LEVEL",
-                        f"{label}: target.options.thought_level must be one of {sorted(ALLOWED_THOUGHT_LEVELS)} (got {raw_tl!r}).",
+                        "MISSING_THOUGHT_LEVEL",
+                        f"{label}: target.options.thought_level must be explicitly set (omitting defaults emulated_antigravity to 'low').",
                         index=idx,
                     )
                     thought_level = ""
                 else:
-                    thought_level = raw_tl
-
-            if thought_level == "xhigh" and model_str not in XHIGH_COMPATIBLE_MODELS:
-                add_error(
-                    "INCOMPATIBLE_XHIGH_MODEL",
-                    f"{label}: thought_level='xhigh' is valid only on {sorted(XHIGH_COMPATIBLE_MODELS)} (rejected on model {model_str!r}).",
-                    index=idx,
-                    model=model_str,
-                )
+                    raw_tl = options.get("thought_level")
+                    if not isinstance(raw_tl, str) or raw_tl not in ALLOWED_THOUGHT_LEVELS:
+                        add_error(
+                            "INVALID_THOUGHT_LEVEL",
+                            f"{label}: target.options.thought_level must be one of {sorted(ALLOWED_THOUGHT_LEVELS)} (got {raw_tl!r}).",
+                            index=idx,
+                        )
+                        thought_level = ""
+                    else:
+                        thought_level = raw_tl
+                if thought_level == "xhigh" and model_str not in XHIGH_COMPATIBLE_MODELS:
+                    add_error(
+                        "INCOMPATIBLE_XHIGH_MODEL",
+                        f"{label}: thought_level='xhigh' is valid only on {sorted(XHIGH_COMPATIBLE_MODELS)} (rejected on model {model_str!r}).",
+                        index=idx,
+                        model=model_str,
+                    )
+            else:
+                thought_level = ""
+                if isinstance(options, dict) and "thought_level" in options:
+                    raw_tl = options.get("thought_level")
+                    if not isinstance(raw_tl, str) or raw_tl not in ALLOWED_THOUGHT_LEVELS:
+                        add_error(
+                            "INVALID_THOUGHT_LEVEL",
+                            f"{label}: target.options.thought_level must be one of {sorted(ALLOWED_THOUGHT_LEVELS)} (got {raw_tl!r}).",
+                            index=idx,
+                        )
+                    else:
+                        thought_level = raw_tl
 
         metadata = metadata_early
         item_max_depth = wrapper_max_depth
@@ -2625,10 +2678,10 @@ def validate_delegation_data(
                 item_max_depth = max(item_max_depth, 3)
             if "max_depth" in container_md and container_md["max_depth"] is not None and max_depth is None:
                 cand_md = container_md["max_depth"]
-                if not is_strict_int(cand_md) or cand_md < 1 or cand_md > 5:
+                if not is_strict_int(cand_md) or cand_md < 1 or cand_md > 64:
                     add_error(
                         "INVALID_MAX_DEPTH",
-                        f"{label}: 'max_depth' must be an integer in 1..5 (got {cand_md!r}).",
+                        f"{label}: 'max_depth' must be an integer in 1..64 (got {cand_md!r}).",
                         index=idx,
                     )
                 else:
@@ -3214,13 +3267,13 @@ def validate_delegation_data(
                 if not orphan_d2 and all(len(r[4]) == 0 for r in v38_review_records):
                     valid_l5_review_wave = True
             else:
-                if r_fanout != 1 and not (3 <= r_fanout <= 5):
+                if r_fanout != 1 and r_fanout < 3:
                     add_error(
                         "INVALID_L5_REVIEW_FANOUT",
-                        f"L5 review fanout={r_fanout} must be 1 (unified skeptic) or 3..5 disjoint read-only shards.",
+                        f"L5 review fanout={r_fanout} must be 1 (unified skeptic) or >=3 disjoint read-only shards.",
                         fanout=r_fanout,
                     )
-                elif 3 <= r_fanout <= 5:
+                elif r_fanout >= 3:
                     seen_shards_r: set[str] = set()
                     dup_shard = False
                     for idx_r, r_it, in_it, _, _ in v38_review_records:
@@ -3390,10 +3443,22 @@ def validate_delegation_data(
                 if len(payloads) < required_width and not valid_l5_review_wave:
                     add_error(
                         "SINGLE_SUBAGENT_COOK_BOTTLENECK",
-                        f"Delegation fanout {len(payloads)} is below required parallel width {required_width}.",
+                        f"[PARALLEL_SUBAGENT_THROTTLE] Delegation fanout {len(payloads)} is below required parallel width {required_width}.",
                         payload_count=len(payloads),
                         required_fanout=required_width,
                     )
+
+    if isinstance(data, dict) and isinstance(data.get("open_workstreams"), list):
+        d_open_ws = [str(w).strip() for w in data["open_workstreams"] if isinstance(w, str) and str(w).strip()]
+        if len(d_open_ws) >= 2 and not valid_l5_review_wave:
+            d_cov_ws: set[str] = set()
+            for r_it_ws, in_it_ws, meta_ws in parsed_items_for_exemption:
+                d_cov_ws.update(backlog_guard._extract_workstream_refs(r_it_ws))
+                d_cov_ws.update(backlog_guard._extract_workstream_refs(in_it_ws))
+                d_cov_ws.update(backlog_guard._extract_workstream_refs(meta_ws))
+            miss_d_ws = [w for w in d_open_ws if w not in d_cov_ws]
+            if miss_d_ws:
+                add_error("WORKSTREAM_PIVOT_STARVATION", f"Delegation wave starves open workstreams {miss_d_ws}.", missing_workstreams=miss_d_ws)
 
     ok = len(errors) == 0
     res_deleg: dict[str, Any] = {
@@ -6626,6 +6691,7 @@ def analyze_route_plan(
     force_cook_mode: bool = False,
     cook_mode: bool = False,
     strict: bool = False,
+    strict_k_cap: bool = False,
     repo_dir: Path | str | None = None,
     subcommand_label: str = "route-plan",
     free_disk_gb: float | None = None,
@@ -6950,7 +7016,7 @@ def analyze_route_plan(
     ):
         recommended_lane = "lane_2_parallel_swarm"
         recommended_fanout = {
-            "parallel_workers": max(3, min(candidate_width_k, 5)),
+            "parallel_workers": max(3, candidate_width_k),
             "l5_falsifier": 1,
             "test_oracle_filtering": True,
         }
@@ -6959,7 +7025,7 @@ def analyze_route_plan(
     else:
         recommended_lane = "lane_1_read_many_write_one"
         recommended_fanout = {
-            "read_only_scouts": max(3, min(read_only_scout_count or 3, 5)),
+            "read_only_scouts": max(3, read_only_scout_count or 3),
             "cohesive_pipeline_writers": 1,
             "l5_falsifier": 1,
             "adaptive_fanout_reason": (
@@ -6993,15 +7059,16 @@ def analyze_route_plan(
     exact_oracle = bool(
         spec.get("exact_oracle") is True or spec.get("verified_exact_oracle") is True
     )
+    enforce_k_cap = bool(strict_k_cap or spec.get("strict_k_cap") is True)
     if (
         topology in {"tournament", "synthesis_studio"}
         or isolated_candidates
         or is_strict_int(explicit_k)
     ) and candidate_width_k >= 8 and not exact_oracle:
         add_issue(
-            "error",
+            "error" if enforce_k_cap else "warning",
             "EXCESSIVE_TOURNAMENT_WIDTH",
-            f"Tournament/synthesis candidate width K={candidate_width_k} without exact_oracle=True triggers selector dilution (peaks at K=3..5, degrades at K>=8).",
+            f"Tournament/synthesis candidate width K={candidate_width_k} without exact_oracle=True may trigger selector dilution (peaks at K=3..5; pass --strict-k-cap to fail).",
             candidate_width_k=candidate_width_k,
         )
 
@@ -9132,9 +9199,10 @@ def lint_skills_dir(
     if (root / "SKILL.md").is_file() or (root / "SKILL.md").is_symlink():
         skill_dirs = [root]
     else:
+        scan_root = (root / "skills") if ((root / "skills").is_dir() and not (root / "skills").is_symlink() and not ((root / "skills") / "SKILL.md").is_file()) else root
         skill_dirs = [
             d
-            for d in sorted(root.iterdir())
+            for d in sorted(scan_root.iterdir())
             if (d.is_dir() or d.is_symlink())
             and not d.name.startswith(".")
             and (
@@ -9162,12 +9230,15 @@ def lint_skills_dir(
             "diagnostics": diagnostics,
         }
 
-    top_readme = root / "README.md"
-    if top_readme.is_file() and root not in skill_dirs:
-        for code, msg, lno in _scan_markdown_skill_doc(
-            top_readme, "README.md", check_bullet_len=False, max_bullet_chars=max_bullet_chars
-        ):
-            add_error(code, msg, file="README.md", line=lno)
+    readme_cands = [root / "README.md"]
+    if root.name == "skills" and (root.parent / "README.md").is_file():
+        readme_cands.append(root.parent / "README.md")
+    for top_readme in readme_cands:
+        if top_readme.is_file() and root not in skill_dirs:
+            for code, msg, lno in _scan_markdown_skill_doc(
+                top_readme, "README.md", check_bullet_len=False, max_bullet_chars=max_bullet_chars
+            ):
+                add_error(code, msg, file="README.md", line=lno)
 
     for sdir in skill_dirs:
         if sdir.is_symlink():
@@ -9367,6 +9438,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Require at least N parallel tasks in the widest parallel wave.",
     )
+    p_graph.add_argument("--backlog", type=Path, default=None, help="Optional goal.json path.")
     p_graph.add_argument(
         "--strict",
         action="store_true",
@@ -9402,7 +9474,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--max-depth",
         dest="max_depth",
         default=None,
-        help="Maximum allowed recursive swarm depth (1..5; default 2 when unspecified).",
+        help="Maximum allowed recursive swarm depth (1..64; default 2 when unspecified).",
+    )
+    p_deleg.add_argument(
+        "--allow-frontier-models",
+        dest="allow_frontier_models",
+        action="store_true",
+        default=False,
+        help="Allow explicit non-emulated_antigravity frontier providers/models (flash and gemini-auto remain hard-banned).",
     )
     p_deleg.add_argument(
         "--free-disk-gb",
@@ -9411,6 +9490,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional free disk space in GB for automatic shared-isolation fallback when owned_writes are pairwise-disjoint.",
     )
+    p_deleg.add_argument("--backlog", type=Path, default=None, help="Optional goal.json path.")
     p_deleg.add_argument(
         "--min-disk-gb",
         dest="min_disk_gb",
@@ -9556,7 +9636,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "--strict",
             action="store_true",
             default=False,
-            help="Fail with exit code 1 on over-shattered coupled pipelines, excessive K>=8 width, or suboptimal solo shortcuts.",
+            help="Fail with exit code 1 on over-shattered coupled pipelines or suboptimal solo shortcuts.",
+        )
+        p_route.add_argument(
+            "--strict-k-cap",
+            dest="strict_k_cap",
+            action="store_true",
+            default=False,
+            help="Escalate K>=8 EXCESSIVE_TOURNAMENT_WIDTH from advisory warning to hard error.",
         )
         p_route.add_argument(
             "--repo",
@@ -9570,6 +9657,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
             default=None,
             help="Optional free disk space in GB for automatic shared-isolation fallback.",
         )
+        p_route.add_argument("--backlog", type=Path, default=None, help="Optional goal.json path.")
         p_route.add_argument(
             "--min-disk-gb",
             dest="min_disk_gb",
@@ -9628,6 +9716,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         p_br.add_argument("--recipient", default=None, help="Caller conversation ID for send_message.")
         p_br.add_argument("--depth", type=int, default=1, help="Subagent depth (1..5).")
         p_br.add_argument("--max-tokens", type=int, default=450, help="Strict upper token bound (default: 450).")
+        p_br.add_argument("--peers", action="extend", nargs="+", default=[], help="Peer worker IDs/links for direct subagent collaboration.")
+        p_br.add_argument("--collab-dir", default=None, help="Shared scratch/collab blackboard path.")
         p_br.add_argument("-o", "--out", default=None, help="Optional output file path for rendered brief.")
 
     p_sl = subparsers.add_parser(
@@ -9674,9 +9764,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
             help="Validate Depth 1..5 recursive swarm hierarchy, write-subset containment, and node cap.",
         )
         p_lat.add_argument("spec_json", help="Path to recursive swarm hierarchy JSON spec.")
-        p_lat.add_argument("--max-depth", type=int, default=3, help="Configured max depth (default: 3).")
-        p_lat.add_argument("--hard-cap-depth", type=int, default=5, help="Absolute hard cap depth (default: 5).")
-        p_lat.add_argument("--max-tree-nodes", type=int, default=20, help="Maximum total nodes across tree (default: 20).")
+        p_lat.add_argument("--max-depth", type=int, default=32, help="Configured max depth (default: 32; 0 = uncapped).")
+        p_lat.add_argument("--hard-cap-depth", type=int, default=0, help="Optional hard cap depth (0 = uncapped, default: 0).")
+        p_lat.add_argument("--max-tree-nodes", type=int, default=None, help="Optional maximum total nodes across tree (default: uncapped / None).")
 
     p_sb = subparsers.add_parser(
         "scout-brief",
@@ -9687,6 +9777,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_sb.add_argument("--max-tokens", type=int, default=600, help="Maximum allowed token estimate (default: 600).")
 
     settle_guard.register_settle_subparsers(subparsers, parents=[common], for_cook_audit=False)
+    backlog_guard.register_backlog_subparsers(subparsers, parents=[common], for_cook_audit=False)
+    p_l0 = subparsers.add_parser("l0-plan", parents=[common], help="Evaluate >=1%% L0 prior-art research gate and local-only tool/skill matcher.")
+    p_l0.add_argument("plan_path", nargs="?", default=None, help="Path to L0 plan or goal JSON.")
+    p_l0.add_argument("--repo", default=None, help="Repo root for resolving prior_art_refs.")
+    p_l0.add_argument("--skills-dir", default=None, help="Local skills dir (default ~/.agents/skills).")
+    p_l0.add_argument("--mcp-dir", default=None, help="Local MCP dir.")
+    p_l0.add_argument("--task", default=None, help="Task text for local tool matching.")
 
     return parser
 
@@ -9724,6 +9821,11 @@ def main(argv: list[str] | None = None) -> int:
             min_fanout=parsed_g_mf,
             strict=bool(args.strict),
         )
+        if args.backlog is not None:
+            bg_g = backlog_guard.check_backlog(args.backlog, task_graph_source=data, cook_mode=bool(args.cook_mode))
+            if not bg_g["ok"]:
+                res["errors"].extend(bg_g["errors"])
+                res["ok"] = res["valid"] = False
         return _emit_result(res, as_json=as_json)
 
     if args.subcommand == "delegation":
@@ -9765,7 +9867,7 @@ def main(argv: list[str] | None = None) -> int:
         parsed_max_depth: int | None = None
         if args.max_depth is not None:
             raw_md_str = str(args.max_depth).strip()
-            if not re.fullmatch(r"[+-]?\d+", raw_md_str) or not (1 <= int(raw_md_str) <= 5):
+            if not re.fullmatch(r"[+-]?\d+", raw_md_str) or int(raw_md_str) < 1:
                 return _emit_result(
                     {
                         "ok": False,
@@ -9773,7 +9875,7 @@ def main(argv: list[str] | None = None) -> int:
                         "subcommand": "delegation",
                         "payload_count": 0,
                         "errors": [
-                            f"[INVALID_MAX_DEPTH] '--max-depth' must be an integer in 1..5 (got {args.max_depth!r})."
+                            f"[INVALID_MAX_DEPTH] '--max-depth' must be an integer >= 1 (got {args.max_depth!r})."
                         ],
                         "warnings": [],
                         "diagnostics": [],
@@ -9784,6 +9886,8 @@ def main(argv: list[str] | None = None) -> int:
         data, load_err = _load_json_file(args.payloads, "delegation")
         if load_err is not None:
             return _emit_result(load_err, as_json=as_json)
+        if parsed_max_depth is None and not (isinstance(data, dict) and "max_depth" in data):
+            parsed_max_depth = 32
         res = validate_delegation_data(
             data,
             force_quality_mode=args.quality_mode,
@@ -9792,7 +9896,13 @@ def main(argv: list[str] | None = None) -> int:
             max_depth=parsed_max_depth,
             free_disk_gb=args.free_disk_gb,
             min_disk_gb=args.min_disk_gb,
+            allow_frontier_models=bool(args.allow_frontier_models),
         )
+        if args.backlog is not None:
+            bg_d = backlog_guard.check_backlog(args.backlog, wave_source=data, cook_mode=bool(args.cook_mode))
+            if not bg_d["ok"]:
+                res["errors"].extend(bg_d["errors"])
+                res["ok"] = res["valid"] = False
         return _emit_result(res, as_json=as_json)
 
     if args.subcommand == "orphans":
@@ -9853,6 +9963,7 @@ def main(argv: list[str] | None = None) -> int:
             data,
             force_cook_mode=args.cook_mode,
             strict=args.strict,
+            strict_k_cap=bool(args.strict_k_cap),
             repo_dir=Path(args.repo) if args.repo else None,
             subcommand_label=args.subcommand,
             free_disk_gb=args.free_disk_gb,
@@ -9929,6 +10040,18 @@ def main(argv: list[str] | None = None) -> int:
             max_tokens=int(args.max_tokens),
             subcommand_label=args.subcommand,
         )
+        peer_list = [str(p).strip() for p in (args.peers or (spec_obj.get("peers") if isinstance(spec_obj, dict) else []) or []) if str(p).strip()]
+        collab_d = args.collab_dir or (spec_obj.get("collab_dir") if isinstance(spec_obj, dict) else None)
+        if res["ok"] and (peer_list or collab_d):
+            collab_bits = []
+            if peer_list:
+                collab_bits.append(f"peers={', '.join(peer_list)}")
+            if collab_d:
+                collab_bits.append(f"collab_dir={collab_d}")
+            collab_line = f"Peer collaboration ({'; '.join(collab_bits)}): coordinate cross-slice contracts/blockers via send_message, t3_thread_send, or collab_dir while keeping owned_writes disjoint.\n"
+            res["brief"] = res["brief"].rstrip("\n") + "\n" + collab_line
+            res["peers"] = peer_list
+            res["collab_dir"] = collab_d
         if args.out and res["ok"]:
             out_p = Path(args.out)
             out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -9987,9 +10110,16 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(data, dict):
             data = dict(data)
             data.setdefault("max_depth", int(args.max_depth))
-            data.setdefault("hard_cap_depth", int(args.hard_cap_depth))
-            data.setdefault("max_tree_nodes", int(args.max_tree_nodes))
-        lat_res = recursive_swarm.validate_recursive_swarm_hierarchy(data)
+            if int(args.hard_cap_depth) != 0:
+                data.setdefault("hard_cap_depth", int(args.hard_cap_depth))
+            if args.max_tree_nodes is not None:
+                data["max_tree_nodes"] = int(args.max_tree_nodes)
+        lat_res = recursive_swarm.validate_recursive_swarm_hierarchy(
+            data,
+            default_max_depth=32,
+            hard_cap_depth=(None if int(args.hard_cap_depth) == 0 else int(args.hard_cap_depth)),
+            max_tree_nodes=args.max_tree_nodes,
+        )
         out_lat: dict[str, Any] = {
             "ok": bool(lat_res.get("valid", False)),
             "valid": bool(lat_res.get("valid", False)),
@@ -10031,6 +10161,41 @@ def main(argv: list[str] | None = None) -> int:
             tool_call_ttl_s=float(args.tool_call_ttl_s),
         )
         return _emit_result(as_res, as_json=as_json)
+
+    if args.subcommand == "l0-plan":
+        if args.task and not args.plan_path:
+            tm = l0_and_tools_guard.match_local_skills_and_mcp(args.task, skills_dir=args.skills_dir, mcp_dir=args.mcp_dir)
+            return _emit_result({"ok": True, "valid": True, "subcommand": "l0-plan", **tm, "errors": [], "warnings": []}, as_json=as_json)
+        if not args.plan_path:
+            return _emit_result({"ok": False, "valid": False, "subcommand": "l0-plan", "errors": ["[MISSING_PLAN_PATH] Provide plan_path or --task."], "warnings": []}, as_json=as_json)
+        pdata, perr = _load_json_file(args.plan_path, "l0-plan")
+        if perr is not None:
+            return _emit_result(perr, as_json=as_json)
+        l0r = l0_and_tools_guard.evaluate_l0_research_gate(pdata, repo_root=args.repo, skills_dir=args.skills_dir, mcp_dir=args.mcp_dir)
+        return _emit_result({"ok": l0r["passed"], "valid": l0r["passed"], "subcommand": "l0-plan", **l0r}, as_json=as_json)
+
+    if args.subcommand in ("backlog-sync", "sync-backlog"):
+        bs_res = backlog_guard.sync_backlog(
+            args.goal_path, adds=list(args.adds or ()), priority=getattr(args, "priority", None),
+            directives=list(getattr(args, "directives", None) or ()), reopens=list(args.reopens or ()),
+            proves=list(args.proves or ()), cancels=list(args.cancels or ()), cancel_evidence=args.cancel_evidence,
+            evidence_paths=list(args.evidence_paths or ()), depends_on=list(args.depends_on or ()),
+            criteria_ids=list(getattr(args, "criteria_ids", None) or ()),
+            requires_runtime=bool(args.requires_runtime), runtime_verified=bool(args.runtime_verified),
+            l5_verified=bool(args.l5_verified), turn_index=args.turn_index, baseline_goal_path=args.baseline_goal,
+            subcommand=args.subcommand,
+        )
+        return _emit_result(bs_res, as_json=as_json)
+
+    if args.subcommand == "check-backlog":
+        cb_res = backlog_guard.check_backlog(
+            args.goal_path, baseline_goal_source=args.baseline_goal, task_graph_source=args.task_graph,
+            wave_source=args.wave, require_complete=bool(args.require_complete),
+            require_verification_lane=bool(args.require_verification_lane),
+            require_runtime_verification=bool(args.require_runtime_verification),
+            check_evidence_paths=bool(args.check_evidence_paths), cook_mode=bool(args.cook_mode),
+        )
+        return _emit_result(cb_res, as_json=as_json)
 
     return 1
 

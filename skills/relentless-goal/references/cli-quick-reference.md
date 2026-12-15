@@ -1,4 +1,4 @@
-# Validator CLI Quick Reference (v3.9)
+# Validator CLI Quick Reference (v3.10)
 
 Run `zerg_validate.py` and `cook_audit.py` (`--json` on all subcommands).
 
@@ -6,35 +6,39 @@ Run `zerg_validate.py` and `cook_audit.py` (`--json` on all subcommands).
 
 | Subcommand | Args & Flags | Purpose |
 | --- | --- | --- |
-| `route-plan` (`coupling-audit`) | `<spec> [--repo <d>] [--cook-mode] [--strict] [--free-disk-gb <f>] [--min-disk-gb <f>]` | 5-way router; `shared` fallback `<12 GB`. |
-| `graph` / `delegation` | `<graph> [--cook-mode] [--min-fanout <n>] [--strict]` / `<wave> [--cook-mode] [--quality-mode] [--max-depth <1..5>] [--free-disk-gb <f>]` | Checks depth `1..5`, disjoint writes, and models. |
-| `compile-brief` (`render-brief`) | `[<spec>] [--spec <f>] [--role <r>] [--write <p>...] [--read <p>...] [--verify-cmd <c>] [-o <out>]` | Compiles `<450`-token briefs (`<SUBAGENT-STOP>`). |
-| `scout-brief` / `stub-contract` | `<scout> [--max-tokens 600]` / `[<t>] --task-graph <g> --contract-manifest <m> --phase {pre-l2,post-l2} [--root <d>] [--lock-manifest <f>]` | Checks `ScoutBrief` JSON and `L1` stubs. |
-| `score-tournament` / `harvest-wave` | `<cands> [--baseline-dir <d>] [--run-tests]` / `<wave> --brain-root <d> [--require-outputs <p>...] [--require-killed] [--recursive-tree]` | Ranks branches; audits `Depth 1..5` reaping. |
-| `worktree-plan` / `symbol-contract` | `--repo <d> --feature <s> [--workers <j>] [--fail-on-dirty] [--free-disk-gb <f>]` / `[--target] <p> (--contract <j> \| --baseline <p>)` | Plans worktrees and checks exported symbols. |
-| `orphans` | `--root <d> --src <s> [--entry <p>...] [--asset-dirs <d>...] [--require-pbr] [--cook-mode]` | Finds dead code, unwired assets, non-PBR GLBs. |
-| `mcp-audit` / `lattice-check` | `<log> [--mcp-root <d>]` (`audit-mcp-transcript`) / `<spec> [--max-depth <n>] [--hard-cap-depth 5] [--max-tree-nodes <n>]` (`recursive-hierarchy`) | Checks MCP reads, `mcp_*`, and write lattices. |
-| `check-settle` / `audit-settled` | `<tid>... [--state-db <f>] [--health-json <u>] [--cid <u>] [--shim-tag <t>] [--quiescence-s 5]` / `[<db>] [--state-db <f>] [--health-json <u>]` | Blocks settling live subagents or `tool_call`s. |
-| `code-hygiene` / `skill-lint` | `<target> [--include-tests] [--no-fail-on-todo]` / `<dir> [--skill <s>] [--strict-ecosystem] [--mit-public-stage] [--require-openai-yaml]` | Flags silent hazards, frontmatter, and GPL leaks. |
+| `route-plan` (`coupling-audit`) | `<spec> [--repo] [--cook-mode] [--strict] [--free-disk-gb] [--min-disk-gb] [--backlog]` | 5-way router; `<12 GB` shared. |
+| `l0-plan` | `[<plan>] [--repo] [--skills-dir] [--mcp-dir] [--task]` | `>=1%` `L0` & local tools. |
+| `graph` / `delegation` | `<graph> [--cook-mode] [--min-fanout] [--strict] [--backlog]` / `<wave> [--cook-mode] [--quality-mode] [--max-depth] [--free-disk-gb] [--backlog]` | Depth `1..N`, writes, backlog. |
+| `backlog-sync` (`sync-backlog`) / `check-backlog` | `<goal> [--add] [--priority] [--directive] [--reopen] [--prove] [--cancel] [--cancel-evidence] [--evidence] [--depends-on] [--requires-runtime] [--runtime-verified] [--l5-verified] [--turn] [--baseline-goal]` / `<goal> [--baseline-goal] [--task-graph] [--wave] [--require-complete] [--require-verification-lane] [--require-runtime-verification] [--check-evidence-paths] [--cook-mode]` | Ledger & anti-pivot. |
+| `compile-brief` (`render-brief`) | `[<spec>] [--spec] [--role] [--write] [--read] [--peers] [--collab-dir] [-o <out>]` | `<450`-tok `<SUBAGENT-STOP>` briefs. |
+| `scout-brief` / `stub-contract` | `<scout> [--max-tokens 600]` / `[<t>] --task-graph <g> --contract-manifest <m> --phase {pre-l2,post-l2} [--root] [--lock-manifest]` | `ScoutBrief` & `L1` stubs. |
+| `score-tournament` / `harvest-wave` | `<cands> [--baseline-dir] [--run-tests]` / `<wave> --brain-root [--require-outputs] [--require-killed] [--recursive-tree]` | Ranks branches; `D1..N` reap. |
+| `worktree-plan` / `symbol-contract` | `--repo --feature [--workers] [--fail-on-dirty] [--free-disk-gb]` / `[--target] <p> (--contract \| --baseline)` | Worktrees; symbols. |
+| `orphans` | `--root --src [--entry] [--asset-dirs] [--require-pbr] [--cook-mode]` | Dead code, assets, PBR. |
+| `mcp-audit` / `lattice-check` | `<log> [--mcp-root]` (`audit-mcp-transcript`) / `<spec> [--max-depth] [--hard-cap-depth] [--max-tree-nodes]` (`recursive-hierarchy`) | MCP reads; `D0..N` lattices. |
+| `check-settle` / `audit-settled` | `<tid>... [--state-db] [--health-json] [--cid] [--shim-tag] [--quiescence-s 5]` / `[<db>] [--state-db] [--health-json]` | Blocks live settle. |
+| `code-hygiene` / `skill-lint` | `<target> [--include-tests] [--no-fail-on-todo]` / `<dir> [--skill] [--strict-ecosystem] [--mit-public-stage] [--require-openai-yaml]` | Hazards, lint, GPL. |
 
 ## 2. `cook_audit.py` (`~/.agents/skills/relentless-goal/scripts/cook_audit.py`)
 
 | Subcommand | Args & Flags | Purpose |
 | --- | --- | --- |
-| `init-goal` / `close-goal` | `<goal> --id <s> --objective <o> [--max-recursion-depth <2..5>]` / `<goal> [--skeptic-cmd <c>...] [--require-monotonic-scores]` | Initializes `cook_mode`; closes `goal.json`. |
-| `reconcile-ops` / `stop-gate` | `<goal> [--fix-in-place]` / `<goal> --require-complete --require-cook-mode --require-exhaustion [--require-monotonic-scores] [--require-consecutive-clean-passes <n>]` | Reconciles handles; enforces proven stop criteria. |
-| `check-settle` / `audit-settled` | `<tid>... [--state-db <f>] [--health-json <u>] [--cid <u>] [--shim-tag <t>] [--quiescence-s 5]` / `[<db>] [--state-db <f>] [--health-json <u>]` | Receipt-backed SQLite + `/health` settle gate. |
-| `checkpoint-deliverable` | `<staging> --target <final> [--immutable-manifest <j>]` | Verifies `>0B` and fences before Round-1 promote. |
-| `host-preflight` / `preflight-port` | `<dir> [--min-disk-gb 12.0] [--check-port <p>] [--clean-stale-probes] [--probe-connector]` / `<port> [--host 127.0.0.1] [--fallback-port-range 8766 8799]` | Checks disk/`MAX_PATH`/hooks/temp and TCP ports. |
-| `mutation-check` / `verify-l5-probes` / `verify-probe` | `<target> --test-cmd <c> [--seed-dir <d>]` / `<probes> [--baseline-dir <d>]` / `<dir> --probe-cmd <c>` | Checks AST mutation and two-sided `L5` probes. |
-| `tournament-fuse` / `diff-discriminate` / `blind-drafts` | `<primary> --inspirations <d>... --test-cmd <c> [--ablate-hunks]` / `<c>... --target-module <m>` / `<drafts>... -o <out>` | Grafts ablated AST hunks or blinds drafts. |
-| `recite-state` / `log-decision` | `<goal> [--max-tokens 100]` / `<dir> --phase <p> --decision <d> --rationale <r> --evidence-path <e> --outcome <o>` | Emits `<=100`-token state and TSV decision rows. |
-| `verify-deliverable` / `fixture-integrity` | `<md> [--seed-dir <d>] [--test-cmd <c>] [--single-file-name <f>]` / `<file> [--min-lines 200]` | Clean-room extracts blocks and checks fixtures. |
-| `render-table` / `check-table-parity` | `<json> -o <table.md>` / `<md> <json>` | Renders tables and checks `0.0%` metric parity. |
-| `verify-notebook-claims` / `check-benchmark` | `<script.py> <json> [--deliverable <md>]` / `<bench.json> [--min-trials 5]` | Checks metric provenance and `>= 5` A/B trials. |
-| `check-visual-dom` / `check-contrast` | `<target> [--min-mean-y 20] [--min-p95-y 15]` / `<target> [--min-ratio 4.5]` | Audits DOM/SVG layout, PNG luma, WCAG contrast. |
-| `check-formal-proof` / `check-ml-quant` | `<target> [--build-cmd <c>]` / `<target> [--metrics-json <j>] [--require-friction]` | Blocks `sorry`/`axiom` vacuity and ML leakage. |
-| `check-spatial-3d` / `check-uv-pdf` | `<target> [--render-sheet <png>...]` / `[--texture <png>...] [--contact-sheet <png>] [--page-png <png>...]` | Detects 3D Z-fighting and UV/PDF margin bleed. |
-| `check-keybindings` / `check-anchors` | `<root> [--src-dir <d>...] [--asset-dir <d>...]` (`check-assets`) / `<spec> <repo> [--require-anchors]` | Flags keybind clashes and checks SHA anchors. |
-| `check-payload` / `check-patch-id` / `check-marker-comments` | `<path> [--max-chunk-bytes 12288] [--max-turn-write-bytes 18432]` / `<a> <b>` / `<before> <after>` | Guards chunk/turn bytes, key order, and markers. |
-| `code-hygiene` / `check-encoding` / `check-prose` / `check-banner` / `check-command` | `<t> [--include-tests]` (`silent-hazard`) / `<t> [--check-empty-turn]` / `<t> [--forbid <w>...]` / `<reply>` / `<cmd>` | Blocks hazards, control bytes, slop, and `sleep`. |
+| `init-goal` / `close-goal` | `<goal> --id --objective [--max-recursion-depth] [--allow-reset]` / `<goal> [--skeptic-cmd] [--require-monotonic-scores]` | Merge init; close goal. |
+| `l0-plan` | `<goal> [--refs] [--query] [--required] [--no-research-rationale]` | `L0` `prior_art_refs` gate. |
+| `backlog-sync` (`sync-backlog`) / `check-backlog` | `<goal> [--add] [--priority] [--directive] [--reopen] [--prove] [--cancel] [--evidence] [--runtime-verified] [--l5-verified]` / `<goal> [--baseline-goal] [--task-graph] [--wave] [--require-complete] [--cook-mode]` | Ledger & waves. |
+| `reconcile-ops` / `stop-gate` | `<goal> [--fix-in-place]` / `<goal> --require-complete --require-cook-mode --require-exhaustion [--require-monotonic-scores] [--require-consecutive-clean-passes]` | Ops handles; stop gate. |
+| `check-settle` / `audit-settled` | `<tid>... [--state-db] [--health-json] [--quiescence-s 5]` / `[<db>] [--state-db]` | SQLite + `/health` settle. |
+| `checkpoint-deliverable` | `<staging> --target <final> [--immutable-manifest]` | `>0B` & fences for R1. |
+| `host-preflight` / `preflight-port` | `<dir> [--min-disk-gb] [--check-port] [--clean-stale-probes] [--probe-connector]` / `<port> [--host] [--fallback-port-range]` | Disk/`MAX_PATH` & ports. |
+| `mutation-check` / `verify-l5-probes` / `verify-probe` | `<target> --test-cmd [--seed-dir]` / `<probes> [--baseline-dir]` / `<dir> --probe-cmd` | AST mutation & `L5` probes. |
+| `tournament-fuse` / `diff-discriminate` / `blind-drafts` | `<primary> --inspirations --test-cmd [--ablate-hunks]` / `<c>... --target-module` / `<drafts>... -o` | `>=1` AST fuse; drafts. |
+| `recite-state` / `log-decision` | `<goal> [--max-tokens]` / `<dir> --phase --decision --rationale --evidence-path --outcome` | `<=100`-tok state; TSV. |
+| `verify-deliverable` / `fixture-integrity` | `<md> [--seed-dir] [--test-cmd] [--single-file-name]` / `<file> [--min-lines]` | Clean-room; fixtures. |
+| `render-table` / `check-table-parity` | `<json> -o <table.md>` / `<md> <json>` | Tables & `0.0%` parity. |
+| `verify-notebook-claims` / `check-benchmark` | `<script.py> <json> [--deliverable]` / `<bench.json> [--min-trials]` | Provenance & `>=5` trials. |
+| `check-visual-dom` / `check-contrast` | `<target> [--min-mean-y] [--min-p95-y]` / `<target> [--min-ratio]` | DOM/SVG, luma, WCAG. |
+| `check-formal-proof` / `check-ml-quant` | `<target> [--build-cmd]` / `<target> [--metrics-json] [--require-friction]` | `sorry`/`axiom`; ML leak. |
+| `check-spatial-3d` / `check-uv-pdf` | `<target> [--render-sheet]` / `[--texture] [--contact-sheet] [--page-png]` | 3D Z-fight; UV/PDF. |
+| `check-keybindings` / `check-anchors` | `<root> [--src-dir] [--asset-dir]` (`check-assets`) / `<spec> <repo> [--require-anchors]` | Keybinds & SHA anchors. |
+| `check-payload` / `check-patch-id` / `check-marker-comments` | `<path> [--max-chunk-bytes] [--max-turn-write-bytes]` / `<a> <b>` / `<before> <after>` | Chunk bytes, order. |
+| `code-hygiene` / `check-encoding` / `check-prose` / `check-banner` / `check-command` | `<t> [--include-tests]` (`silent-hazard`) / `<t> [--check-empty-turn]` / `<t> [--forbid]` / `<reply>` / `<cmd>` | Hazards, slop, `sleep`. |
