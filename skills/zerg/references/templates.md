@@ -388,7 +388,7 @@ Use when `2-10` files share coupled schemas, fixtures, rollups, UI, and summary 
       "depth": 1,
       "dependencies": [],
       "files": {"create": [], "modify": [], "read": ["src/telemetry/ingest.py"]},
-      "context": "Pure read-only scout (gemini-4-carbon high). Lock event keys and bool-as-int guards into scratch/zerg/telemetry/scout_a.json (<600 tokens).",
+      "context": "Pure read-only scout (gemini-4-neon xhigh). Lock event keys and bool-as-int guards into scratch/zerg/telemetry/scout_a.json (<600 tokens).",
       "verification": {"command": "python ~/.agents/skills/zerg/scripts/zerg_validate.py scout-brief scratch/zerg/telemetry/scout_a.json", "timeout_seconds": 30},
       "consumers": [],
       "integration_test": null
@@ -402,7 +402,7 @@ Use when `2-10` files share coupled schemas, fixtures, rollups, UI, and summary 
       "depth": 1,
       "dependencies": [],
       "files": {"create": [], "modify": [], "read": ["src/telemetry/rollup.py"]},
-      "context": "Pure read-only scout (gemini-4-carbon high). Derive window aggregation formulas into scratch/zerg/telemetry/scout_b.json (<600 tokens).",
+      "context": "Pure read-only scout (gemini-4-neon xhigh). Derive window aggregation formulas into scratch/zerg/telemetry/scout_b.json (<600 tokens).",
       "verification": {"command": "python ~/.agents/skills/zerg/scripts/zerg_validate.py scout-brief scratch/zerg/telemetry/scout_b.json", "timeout_seconds": 30},
       "consumers": [],
       "integration_test": null
@@ -416,7 +416,7 @@ Use when `2-10` files share coupled schemas, fixtures, rollups, UI, and summary 
       "depth": 1,
       "dependencies": [],
       "files": {"create": [], "modify": [], "read": ["src/telemetry/report.py"]},
-      "context": "Pure read-only scout (gemini-4-carbon high). Map metric keys for render-table parity and >=4.5:1 contrast into scratch/zerg/telemetry/scout_c.json.",
+      "context": "Pure read-only scout (gemini-4-neon xhigh). Map metric keys for render-table parity and >=4.5:1 contrast into scratch/zerg/telemetry/scout_c.json.",
       "verification": {"command": "python ~/.agents/skills/zerg/scripts/zerg_validate.py scout-brief scratch/zerg/telemetry/scout_c.json", "timeout_seconds": 30},
       "consumers": [],
       "integration_test": null

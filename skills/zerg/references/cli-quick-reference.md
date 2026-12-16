@@ -6,24 +6,24 @@ Run `zerg_validate.py` and `cook_audit.py` (`--json` on all subcommands).
 
 | Subcommand | Args & Flags | Purpose |
 | --- | --- | --- |
-| `route-plan` (`coupling-audit`) | `<spec> [--repo] [--cook-mode] [--strict] [--free-disk-gb] [--min-disk-gb] [--backlog]` | 5-way router; `<12 GB` shared. |
+| `route-plan` (`coupling-audit`) | `<spec> [--repo] [--cook-mode] [--strict] [--fast] [--latency-critical] [--free-disk-gb] [--min-disk-gb] [--backlog]` | Neon router; `<12G`. |
 | `l0-plan` | `[<plan>] [--repo] [--skills-dir] [--mcp-dir] [--task]` | `>=1%` `L0` & local tools. |
-| `graph` / `delegation` | `<graph> [--cook-mode] [--min-fanout] [--strict] [--backlog]` / `<wave> [--cook-mode] [--quality-mode] [--max-depth] [--free-disk-gb] [--backlog]` | Depth `1..N`, writes, backlog. |
-| `backlog-sync` (`sync-backlog`) / `check-backlog` | `<goal> [--add] [--priority] [--directive] [--reopen] [--prove] [--cancel] [--cancel-evidence] [--evidence] [--depends-on] [--requires-runtime] [--runtime-verified] [--l5-verified] [--turn] [--baseline-goal]` / `<goal> [--baseline-goal] [--task-graph] [--wave] [--require-complete] [--require-verification-lane] [--require-runtime-verification] [--check-evidence-paths] [--cook-mode]` | Ledger & anti-pivot. |
-| `compile-brief` (`render-brief`) | `[<spec>] [--spec] [--role] [--write] [--read] [--peers] [--collab-dir] [-o <out>]` | `<450`-tok `<SUBAGENT-STOP>` briefs. |
+| `graph` / `delegation` | `<graph> [--cook-mode] [--min-fanout] [--strict] [--backlog]` / `<wave> [--cook-mode] [--quality-mode] [--max-depth] [--fast] [--latency-critical] [--allow-argon] [--free-disk-gb] [--backlog]` | `D1..N`, models, writes. |
+| `backlog-sync` (`sync-backlog`) / `check-backlog` | `<goal> [--add] [--priority] [--directive] [--reopen] [--prove] [--cancel] [--cancel-evidence] [--evidence] [--depends-on] [--requires-runtime] [--runtime-verified] [--l5-verified] [--turn] [--baseline-goal]` / `<goal> [--baseline-goal] [--task-graph] [--wave] [--require-complete] [--require-verification-lane] [--require-runtime-verification] [--check-evidence-paths] [--cook-mode]` | Ledger. |
+| `compile-brief` (`render-brief`) | `[<spec>] [--spec] [--role] [--write] [--read] [--peers] [--collab-dir] [-o <out>]` | `<450`-tok briefs. |
 | `scout-brief` / `stub-contract` | `<scout> [--max-tokens 600]` / `[<t>] --task-graph <g> --contract-manifest <m> --phase {pre-l2,post-l2} [--root] [--lock-manifest]` | `ScoutBrief` & `L1` stubs. |
-| `score-tournament` / `harvest-wave` | `<cands> [--baseline-dir] [--run-tests]` / `<wave> --brain-root [--require-outputs] [--require-killed] [--recursive-tree]` | Ranks branches; `D1..N` reap. |
+| `score-tournament` / `harvest-wave` | `<cands> [--baseline-dir] [--run-tests]` / `<wave> --brain-root [--require-outputs] [--require-killed] [--recursive-tree]` | Score; `D1..N` reap. |
 | `worktree-plan` / `symbol-contract` | `--repo --feature [--workers] [--fail-on-dirty] [--free-disk-gb]` / `[--target] <p> (--contract \| --baseline)` | Worktrees; symbols. |
-| `orphans` | `--root --src [--entry] [--asset-dirs] [--require-pbr] [--cook-mode]` | Dead code, assets, PBR. |
+| `orphans` | `--root --src [--entry] [--asset-dirs] [--require-pbr] [--cook-mode]` | Orphans, PBR. |
 | `mcp-audit` / `lattice-check` | `<log> [--mcp-root]` (`audit-mcp-transcript`) / `<spec> [--max-depth] [--hard-cap-depth] [--max-tree-nodes]` (`recursive-hierarchy`) | MCP reads; `D0..N` lattices. |
 | `check-settle` / `audit-settled` | `<tid>... [--state-db] [--health-json] [--cid] [--shim-tag] [--quiescence-s 5]` / `[<db>] [--state-db] [--health-json]` | Blocks live settle. |
-| `code-hygiene` / `skill-lint` | `<target> [--include-tests] [--no-fail-on-todo]` / `<dir> [--skill] [--strict-ecosystem] [--mit-public-stage] [--require-openai-yaml]` | Hazards, lint, GPL. |
+| `code-hygiene` / `skill-lint` | `<target> [--include-tests] [--no-fail-on-todo]` / `<dir> [--skill] [--strict-ecosystem] [--mit-public-stage] [--require-openai-yaml]` | Hygiene, lint. |
 
 ## 2. `cook_audit.py` (`~/.agents/skills/relentless-goal/scripts/cook_audit.py`)
 
 | Subcommand | Args & Flags | Purpose |
 | --- | --- | --- |
-| `init-goal` / `close-goal` | `<goal> --id --objective [--max-recursion-depth] [--allow-reset]` / `<goal> [--skeptic-cmd] [--require-monotonic-scores]` | Merge init; close goal. |
+| `init-goal` / `close-goal` | `<goal> --id --objective [--max-recursion-depth] [--allow-reset]` / `<goal> [--skeptic-cmd] [--require-monotonic-scores]` | Init; close. |
 | `l0-plan` | `<goal> [--refs] [--query] [--required] [--no-research-rationale]` | `L0` `prior_art_refs` gate. |
 | `backlog-sync` (`sync-backlog`) / `check-backlog` | `<goal> [--add] [--priority] [--directive] [--reopen] [--prove] [--cancel] [--evidence] [--runtime-verified] [--l5-verified]` / `<goal> [--baseline-goal] [--task-graph] [--wave] [--require-complete] [--cook-mode]` | Ledger & waves. |
 | `reconcile-ops` / `stop-gate` | `<goal> [--fix-in-place]` / `<goal> --require-complete --require-cook-mode --require-exhaustion [--require-monotonic-scores] [--require-consecutive-clean-passes]` | Ops handles; stop gate. |

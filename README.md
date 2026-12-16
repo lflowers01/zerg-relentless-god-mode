@@ -14,7 +14,7 @@ These two skills work as one setup. Both ship with Python 3.10+ standard-library
 
 1. **Coding blind before checking prior art (`>= 1%` `L0` research gate).** Whenever web search, papers, open-source prior art, or visual/code references have even a `>= 1%` chance of helping, `zerg` runs `L0` grounding (`l0-plan`), saves `prior_art_refs` to disk, and passes them into worker briefs before any builder edits a file.
 2. **Multi-turn chat drift (`request_ledger` + `user_directives`).** Follow-up messages often make agents pivot onto the newest prompt and drop unfinished tasks. Every request and standing rule gets appended to `request_ledger` and `user_directives` in `goal.json` with `P0` to `P2` priority (`backlog-sync`, `check-backlog`), and bug reports reopen affected items automatically.
-3. **Artificial caps and mute silos (`Depth 0..N` uncapped swarms + peer collab).** Zero hard upper caps on models, worker count, depth, tree nodes, `K`, or `L5` shards. Sibling subagents coordinate via peer messages and shared `collab/` contracts (`compile-brief --peers ... --collab-dir ...`) with disjoint `owned_writes`.
+3. **Artificial caps and slow defaults (`Depth 0..N` uncapped swarms).** Zero caps on models, workers, depth, nodes, `K`, or `L5` shards. Swarms default to `gemini-4-neon` (`xhigh`), reserve `gemini-4-carbon` (`high`) for complex/perfection work, use `gemini-4-hydrogen` (`xhigh`) for simple/fast tasks (`*flash*` banned, `argon` opt-in only), and sync peers via `--peers` and `--collab-dir`.
 4. **Deliberation waste on tools and skills (one-pass local-only pairing).** Instead of fetching external packs mid-task or burning turns asking "should I use skill X?", the orchestrator checks locally installed skills and connected MCP servers once at `L0`, pairs exact local paths only on obvious domain matches, and compiles `<450`-token worker briefs so subagents start building right away.
 5. **Quitting early or spinning past diminishing returns (calibrated `L5` verification).** Workers debug blockers across peers instead of giving up on the first error. Stopping calibration prefers slight overcook over undercook (mutation checks, clean-room runs, live runtime QA, skeptic probes) while stopping before super-overcook bloat once `0` defects and `< 1%` marginal gain remain (`stop-gate`).
 
@@ -45,7 +45,7 @@ Every subcommand supports `--json` for structured output.
 
 ```bash
 # Plan topology, L0 prior-art grounding, and local-only tool/skill pairing
-python skills/zerg/scripts/zerg_validate.py route-plan .gsd/specs/my-feature/route.json --repo . --cook-mode --json
+python skills/zerg/scripts/zerg_validate.py route-plan .gsd/specs/my-feature/route.json --repo . --cook-mode --fast --json
 python skills/zerg/scripts/zerg_validate.py l0-plan .gsd/specs/my-feature/l0-plan.json --repo . --json
 
 # Keep multi-turn requests and P0-P2 directives in sync

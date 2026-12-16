@@ -1287,7 +1287,7 @@ def audit_stop_gate(
                             errors.append(
                                 f"[FORBIDDEN_FLASH_MODEL] active_operations[{op_idx}].{m_key}={op_m!r} forbids flash models; use gemini-4-carbon (high) or neon/hydrogen (xhigh)."
                             )
-                        elif low_m in ("gemini-auto", "gemini-4-argon"):
+                        elif low_m == "gemini-auto" or (low_m == "gemini-4-argon" and not (goal.get("allow_argon") is True or goal.get("user_requested_argon") is True)):
                             errors.append(
                                 f"[FORBIDDEN_SKEPTIC_MODEL] active_operations[{op_idx}].{m_key}={op_m!r} forbids deprecated/auto models."
                             )
@@ -1302,7 +1302,7 @@ def audit_stop_gate(
                             errors.append(
                                 f"[FORBIDDEN_FLASH_MODEL] deep_optimize.candidates[{c_idx}].{m_key}={c_m!r} forbids flash models."
                             )
-                        elif low_cm in ("gemini-auto", "gemini-4-argon"):
+                        elif low_cm == "gemini-auto" or (low_cm == "gemini-4-argon" and not (goal.get("allow_argon") is True or goal.get("user_requested_argon") is True)):
                             errors.append(
                                 f"[FORBIDDEN_SKEPTIC_MODEL] deep_optimize.candidates[{c_idx}].{m_key}={c_m!r} forbids deprecated/auto models."
                             )
@@ -3419,7 +3419,7 @@ def audit_init_goal(
         },
         "constraints": [
             "Measure executed output quality, never speed; stop immediately once unresolved_defects == 0 and remaining_credible_improvements == [].",
-            "Route all subagents strictly to emulated_antigravity on gemini-4-carbon (high) or neon/hydrogen (xhigh); never use flash models.",
+            "Default swarm subagents to emulated_antigravity gemini-4-neon (xhigh); reserve gemini-4-carbon (high) for complex/perfection work (never urgent), use gemini-4-hydrogen (xhigh) for simple/fast tasks, never auto-select gemini-4-argon, and forbid flash models.",
         ],
         "criteria": merged_criteria,
         "active_operations": [],

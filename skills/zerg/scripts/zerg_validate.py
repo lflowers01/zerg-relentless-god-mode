@@ -72,6 +72,7 @@ ALLOWED_EMULATED_MODELS = frozenset(
 ALLOWED_T3_ROLES = frozenset(
     {"implementation", "research", "review", "design", "test", "general"}
 )
+DEFAULT_SWARM_MODEL = "gemini-4-neon"
 XHIGH_COMPATIBLE_MODELS = frozenset({"gemini-4-neon", "gemini-4-hydrogen"})
 QUALITY_STRICT_ROLES = frozenset({"implementation", "review", "design", "test", "general"})
 FORBIDDEN_PROVIDERS = frozenset(
@@ -2298,6 +2299,9 @@ def validate_delegation_data(
     free_disk_gb: float | None = None,
     min_disk_gb: float = 12.0,
     allow_frontier_models: bool = False,
+    speed_sensitive: bool = False,
+    latency_critical: bool = False,
+    allow_argon: bool = False,
 ) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -2327,6 +2331,9 @@ def validate_delegation_data(
     wrapper_isolated_candidates = False
     wrapper_max_depth = 2
     wrapper_allow_frontier = bool(allow_frontier_models)
+    wrapper_speed_sensitive = bool(speed_sensitive or latency_critical)
+    wrapper_latency_critical = bool(latency_critical)
+    wrapper_allow_argon = bool(allow_argon)
     if max_depth is not None:
         if not is_strict_int(max_depth) or max_depth < 1:
             add_error(
@@ -2397,6 +2404,9 @@ def validate_delegation_data(
                 or data.get("user_provider_override") is True
                 or data.get("explicit_user_override") is True
             )
+            wrapper_latency_critical = wrapper_latency_critical or bool(data.get("latency_critical") is True or data.get("very_simple") is True)
+            wrapper_speed_sensitive = wrapper_speed_sensitive or wrapper_latency_critical or bool(data.get("speed_sensitive") is True or data.get("fast") is True)
+            wrapper_allow_argon = wrapper_allow_argon or bool(data.get("allow_argon") is True or data.get("user_requested_argon") is True)
             if "max_depth" in data and data["max_depth"] is not None and max_depth is None:
                 raw_w_md = data["max_depth"]
                 if not is_strict_int(raw_w_md) or raw_w_md < 1:
@@ -2616,14 +2626,24 @@ def validate_delegation_data(
             else:
                 model_str = model.strip()
                 low_model = model_str.lower()
-                if low_model in {"gemini-auto", "gemini-4-argon"}:
+                item_allow_argon = wrapper_allow_argon or bool(item.get("allow_argon") is True or raw_item.get("allow_argon") is True or item.get("user_requested_argon") is True or raw_item.get("user_requested_argon") is True)
+                item_lat_crit = wrapper_latency_critical or bool(item.get("latency_critical") is True or raw_item.get("latency_critical") is True or item.get("very_simple") is True)
+                item_speed_sens = wrapper_speed_sensitive or item_lat_crit or bool(item.get("speed_sensitive") is True or raw_item.get("speed_sensitive") is True or item.get("fast") is True)
+                if low_model == "gemini-auto":
                     add_error(
                         "INVALID_EMULATED_MODEL" if provider == "emulated_antigravity" else "FORBIDDEN_AUTO_MODEL",
                         f"{label}: target.model={model_str!r} is hard-banned across all providers.",
                         index=idx,
                         model=model_str,
                     )
-                elif provider == "emulated_antigravity" and model_str not in ALLOWED_EMULATED_MODELS:
+                elif low_model == "gemini-4-argon" and not item_allow_argon:
+                    add_error(
+                        "INVALID_EMULATED_MODEL" if provider == "emulated_antigravity" else "FORBIDDEN_AUTO_MODEL",
+                        f"{label}: target.model={model_str!r} must never be auto-selected; pass --allow-argon / user_requested_argon=True only when explicitly requested by the user.",
+                        index=idx,
+                        model=model_str,
+                    )
+                elif provider == "emulated_antigravity" and model_str not in ALLOWED_EMULATED_MODELS and not (low_model == "gemini-4-argon" and item_allow_argon):
                     add_error(
                         "INVALID_EMULATED_MODEL",
                         f"{label}: target.model={model_str!r} is not a valid emulated_antigravity model {sorted(ALLOWED_EMULATED_MODELS)}.",
@@ -2651,6 +2671,20 @@ def validate_delegation_data(
                         thought_level = ""
                     else:
                         thought_level = raw_tl
+                if (item_speed_sens or item_lat_crit) and low_model == "gemini-4-carbon":
+                    add_error(
+                        "CARBON_ON_SPEED_SENSITIVE_TASK",
+                        f"{label}: gemini-4-carbon is forbidden on speed-sensitive/latency-critical tasks; use gemini-4-neon ('xhigh') or gemini-4-hydrogen ('xhigh').",
+                        index=idx,
+                        model=model_str,
+                    )
+                elif item_lat_crit and provider == "emulated_antigravity" and low_model in ALLOWED_EMULATED_MODELS and low_model != "gemini-4-hydrogen":
+                    add_error(
+                        "LATENCY_CRITICAL_REQUIRES_HYDROGEN",
+                        f"{label}: simple/latency-critical task requires gemini-4-hydrogen ('xhigh'), got {model_str!r}.",
+                        index=idx,
+                        model=model_str,
+                    )
                 if thought_level == "xhigh" and model_str not in XHIGH_COMPATIBLE_MODELS:
                     add_error(
                         "INCOMPATIBLE_XHIGH_MODEL",
@@ -6696,6 +6730,8 @@ def analyze_route_plan(
     subcommand_label: str = "route-plan",
     free_disk_gb: float | None = None,
     min_disk_gb: float = 12.0,
+    speed_sensitive: bool = False,
+    latency_critical: bool = False,
 ) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -7160,6 +7196,7 @@ def analyze_route_plan(
         "ast_coupling": ast_coupling_report,
         "bridge_separable": bridge_separable,
         "candidate_width_k": candidate_width_k,
+        "recommended_models": ({"default_worker_model": "gemini-4-hydrogen", "thought_level": "xhigh", "scout_model": "gemini-4-hydrogen", "forbid_carbon": True, "forbid_auto_argon": True} if (latency_critical or spec.get("latency_critical") is True or spec.get("simple_task") is True or spec.get("very_simple") is True) else ({"default_worker_model": "gemini-4-carbon", "thought_level": "high", "scout_model": "gemini-4-neon", "forbid_carbon": False, "forbid_auto_argon": True} if ((spec.get("complex_task") is True or spec.get("needs_perfection") is True) and not (speed_sensitive or spec.get("speed_sensitive") is True or spec.get("fast") is True)) else {"default_worker_model": "gemini-4-neon", "thought_level": "xhigh", "scout_model": ("gemini-4-hydrogen" if (speed_sensitive or spec.get("speed_sensitive") is True or spec.get("fast") is True) else "gemini-4-neon"), "deep_perfection_model": "gemini-4-carbon", "forbid_carbon": bool(speed_sensitive or spec.get("speed_sensitive") is True or spec.get("fast") is True), "forbid_auto_argon": True})),
         "cook_mode": {"active": effective_cook},
         "errors": errors,
         "warnings": warnings,
@@ -9474,7 +9511,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--max-depth",
         dest="max_depth",
         default=None,
-        help="Maximum allowed recursive swarm depth (1..64; default 2 when unspecified).",
+        help="Maximum allowed recursive swarm depth (>=1 uncapped; default 32 on CLI when unspecified).",
     )
     p_deleg.add_argument(
         "--allow-frontier-models",
@@ -9490,6 +9527,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional free disk space in GB for automatic shared-isolation fallback when owned_writes are pairwise-disjoint.",
     )
+    p_deleg.add_argument("--fast", dest="speed_sensitive", action="store_true", default=False, help="Speed-sensitive wave: default to gemini-4-neon (xhigh) and block gemini-4-carbon.")
+    p_deleg.add_argument("--latency-critical", dest="latency_critical", action="store_true", default=False, help="Simple/latency-critical wave: require gemini-4-hydrogen (xhigh).")
+    p_deleg.add_argument("--allow-argon", dest="allow_argon", action="store_true", default=False, help="Explicit user opt-in for gemini-4-argon.")
     p_deleg.add_argument("--backlog", type=Path, default=None, help="Optional goal.json path.")
     p_deleg.add_argument(
         "--min-disk-gb",
@@ -9657,6 +9697,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
             default=None,
             help="Optional free disk space in GB for automatic shared-isolation fallback.",
         )
+        p_route.add_argument("--fast", dest="speed_sensitive", action="store_true", default=False, help="Speed-sensitive routing (gemini-4-neon xhigh, forbid carbon).")
+        p_route.add_argument("--latency-critical", dest="latency_critical", action="store_true", default=False, help="Latency-critical routing (gemini-4-hydrogen xhigh).")
         p_route.add_argument("--backlog", type=Path, default=None, help="Optional goal.json path.")
         p_route.add_argument(
             "--min-disk-gb",
@@ -9897,6 +9939,9 @@ def main(argv: list[str] | None = None) -> int:
             free_disk_gb=args.free_disk_gb,
             min_disk_gb=args.min_disk_gb,
             allow_frontier_models=bool(args.allow_frontier_models),
+            speed_sensitive=bool(args.speed_sensitive),
+            latency_critical=bool(args.latency_critical),
+            allow_argon=bool(args.allow_argon),
         )
         if args.backlog is not None:
             bg_d = backlog_guard.check_backlog(args.backlog, wave_source=data, cook_mode=bool(args.cook_mode))
@@ -9968,6 +10013,8 @@ def main(argv: list[str] | None = None) -> int:
             subcommand_label=args.subcommand,
             free_disk_gb=args.free_disk_gb,
             min_disk_gb=args.min_disk_gb,
+            speed_sensitive=bool(args.speed_sensitive),
+            latency_critical=bool(args.latency_critical),
         )
         return _emit_result(res, as_json=as_json)
 
